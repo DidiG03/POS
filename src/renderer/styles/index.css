@@ -971,9 +971,9 @@ html[data-shell='capacitor'] {
   }
   .pos-menu-cats-grid {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-auto-rows: 5.75rem;
-    gap: 0.5rem;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-auto-rows: auto;
+    gap: 0.65rem;
     margin-bottom: 0.75rem;
     padding: 0 0 0.75rem;
     border-radius: 0;
@@ -981,10 +981,29 @@ html[data-shell='capacitor'] {
     border-bottom: 1px solid var(--pos-border-strong);
     background: transparent;
   }
-  @media (min-width: 640px) {
-    .pos-menu-cats-grid {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
+  .pos-menu-cats-grid--fill {
+    flex: 1 1 auto;
+    min-height: 0;
+    margin-bottom: 0;
+    padding-bottom: 0.15rem;
+    border-bottom: none;
+    grid-auto-rows: max-content;
+    align-items: start;
+    align-content: start;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .pos-menu-cat-list {
+    display: flex;
+    min-height: 0;
+    min-width: 0;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 0.4rem;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
   .pos-menu-cat {
     display: flex;
@@ -1037,10 +1056,17 @@ html[data-shell='capacitor'] {
     pointer-events: none;
   }
   .pos-menu-cat--grid {
-    height: 100%;
-    min-height: 0;
-    justify-content: flex-start;
-    padding: 0.7rem 0.75rem;
+    /* align-self stops the grid from stretching each card to the pane
+       height, which piled the next rows on top of the first. */
+    aspect-ratio: 1 / 1;
+    width: 100%;
+    height: auto;
+    align-self: start;
+    justify-self: stretch;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: space-between;
+    padding: 0.8rem 0.85rem 0.75rem;
     text-align: left;
   }
   .pos-menu-cat--active {
@@ -1050,6 +1076,40 @@ html[data-shell='capacitor'] {
       var(--pos-accent) 38%,
       var(--pos-border-strong)
     );
+  }
+  .pos-menu-cat--grid.pos-menu-cat--active {
+    box-shadow: inset 0 0 0 2.5px var(--pos-accent);
+  }
+  .pos-menu-cat-icon {
+    width: 1.15rem;
+    height: 1.15rem;
+    flex-shrink: 0;
+  }
+  .pos-menu-cat--grid .pos-menu-cat-icon {
+    width: 1.7rem;
+    height: 1.7rem;
+  }
+  .pos-menu-cat-copy {
+    display: flex;
+    min-width: 0;
+    width: 100%;
+    flex-direction: column;
+    gap: 0.15rem;
+  }
+  .pos-menu-cat-name {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    font-size: 1.02rem;
+    font-weight: 650;
+    line-height: 1.15;
+  }
+  .pos-menu-cat-count {
+    font-size: 0.75rem;
+    font-weight: 450;
+    line-height: 1.2;
+    opacity: 0.72;
   }
   .pos-menu-cat-label {
     display: flex;
@@ -1080,14 +1140,6 @@ html[data-shell='capacitor'] {
   .pos-menu-cat--rail .pos-menu-cat-label {
     width: 100%;
     justify-content: flex-start;
-  }
-  .pos-menu-cat-dot {
-    display: block;
-    width: 0.625rem;
-    height: 0.625rem;
-    flex-shrink: 0;
-    border-radius: 999px;
-    background: #243044;
   }
   .pos-menu-tile {
     display: flex;

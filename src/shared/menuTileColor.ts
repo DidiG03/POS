@@ -112,6 +112,19 @@ export function menuTileFill(
   return lightenMenuTile(normalised);
 }
 
+/** Full-card fill for a category tile: pastel on paper, the hue itself when dark. */
+export function categoryCardStyle(
+  hex: string | null | undefined,
+  theme: PosUiTheme,
+  fallback = FALLBACK_MENU_TILE_BG,
+): { backgroundColor: string; color: string } {
+  const backgroundColor = menuTileFill(hex, theme, fallback);
+  return {
+    backgroundColor,
+    color: readableTextOnHex(backgroundColor),
+  };
+}
+
 export function menuTileStyle(
   hex: string | null | undefined,
   theme: PosUiTheme,

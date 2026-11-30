@@ -10,7 +10,6 @@ import {
   tableIsIdle,
   tableTimerMinutes,
 } from '@shared/tableState';
-import { TableStateLegend } from '../components/TableStateLegend';
 import { POS_HOST_BACK } from '../../utils/hostBackEvent';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -905,7 +904,6 @@ export default function TablesPage() {
             {t('tables.noAreas')}
           </div>
         ) : null}
-        {user && area ? <TableStateLegend /> : null}
         {user && area ? (
           <FloorCanvas
             key={`${user.id}:${area}`}

@@ -33,7 +33,6 @@ import { heartbeatDelayMs, tillLooksDown } from '../utils/netQuality';
 import { Button } from '../components/ui/Button';
 import { ConfirmDialog, Modal } from '../components/ui/Modal';
 import { ConnectionBar } from './components/ConnectionBar';
-import { StatusLights } from './components/StatusLights';
 import { EmptyState } from '../components/ui/Surface';
 import { StatusChip } from '../components/ui/Badge';
 import { cn } from '../components/ui/cn';
@@ -705,13 +704,6 @@ export default function AppLayout() {
             wordmark={false}
             className="shrink-0 sm:hidden"
           />
-          {/* Status lights: on the till, and for managers on phones. */}
-          {user &&
-          (!isBrowserClient ||
-            ['ADMIN', 'CASHIER'].includes(String(user.role || ''))) ? (
-            <StatusLights />
-          ) : null}
-
           {user ? (
             <>
               <span

@@ -106,7 +106,13 @@ import {
 } from '../../components/icons';
 import { isSseHealthy, pollIntervalMs } from '../../utils/netQuality';
 import { usePosUiTheme } from '../../theme';
-import { FALLBACK_MENU_TILE_BG, menuTileStyle } from '@shared/menuTileColor';
+import {
+  FALLBACK_MENU_TILE_BG,
+  categoryCardStyle,
+  menuTileStyle,
+} from '@shared/menuTileColor';
+import { resolveCategoryIcon, type CategoryIconId } from '@shared/categoryIcon';
+import { CategoryGlyph } from '../../components/CategoryGlyph';
 import type { PosUiTheme } from '@shared/uiTheme';
 import {
   cacheLatestTicket,
@@ -158,6 +164,7 @@ type MenuCategoryDTO = {
   // Hex string set in Admin → Menu, e.g. "#10b981". Falls back to a
   // neutral slate background when the admin hasn't picked one yet.
   color?: string | null;
+  icon?: string | null;
   items: MenuItemDTO[];
 };
 
@@ -166,15 +173,8 @@ const FAVOURITES_CAT_ID = -1;
 const COMMENTS_CAT_ID = -2;
 const COMMENT_TILE_BG = '#3d4d63';
 
-function CategorySwatch({ color }: { color: string }) {
-  return (
-    <span className="pos-menu-cat-mark" aria-hidden>
-      <span className="pos-menu-cat-dot" style={{ backgroundColor: color }} />
-    </span>
-  );
-}
-
 const COMMENT_CUSTOM_BTN_BG = '#2563eb';
+const FAVOURITES_TILE_BG = '#db2777';
 
 function mergeNoteFragment(existing: string, fragment: string): string {
   const base = String(existing || '').trim();
@@ -552,6 +552,10 @@ export default function OrderPage() {
   );
   const [selectedCatId, setSelectedCatId] = useState<number | null>(() =>
     Array.isArray(cachedMenu) && cachedMenu[0] ? cachedMenu[0].id : null,
+  );
+  // Categories fill the menu first. A category opens its items; Back returns.
+  const [menuLevel, setMenuLevel] = useState<'categories' | 'items'>(
+    'categories',
   );
   const [query, setQuery] = useState('');
   const [menuLayout, setMenuLayout] = useState<MenuLayout>(readMenuLayout);
@@ -3230,10 +3234,67 @@ export default function OrderPage() {
 
   const columnMenu = menuLayout === 'column';
   const catClass = columnMenu ? 'pos-menu-cat--rail' : 'pos-menu-cat--grid';
-  const catTileCount = 1 + (hasTables ? 1 : 0) + categories.length;
-  const catPad = columnMenu
-    ? 0
-    : catGridPadCount(catTileCount, catGridWide ? 3 : 2);
+  const favouriteCount = categories.reduce((n, c) => {
+    for (const item of c.items) {
+      if (favouriteSkus.includes(item.sku)) n += 1;
+    }
+    return n;
+  }, 0);
+  const renderCategoryCard = (card: {
+    key: number;
+    active: boolean;
+    color: string;
+    icon: CategoryIconId;
+    name: string;
+    count: number;
+    onClick: () => void;
+  }) => {
+    const glyph = (
+      <CategoryGlyph id={card.icon} className="pos-menu-cat-icon" />
+    );
+    return (
+      <button
+        key={card.key}
+        type="button"
+        onClick={card.onClick}
+        className={`pos-menu-cat ${catClass} ${
+          card.active ? 'pos-menu-cat--active' : ''
+        }`}
+        style={columnMenu ? undefined : categoryCardStyle(card.color, uiTheme)}
+      >
+        {columnMenu ? (
+          <span className="pos-menu-cat-label">
+            {glyph}
+            <span className="min-w-0 line-clamp-2">{card.name}</span>
+          </span>
+        ) : (
+          <>
+            {glyph}
+            <span className="pos-menu-cat-copy">
+              <span className="pos-menu-cat-name">{card.name}</span>
+              <span className="pos-menu-cat-count">
+                {t('order.categoryItems', { count: card.count })}
+              </span>
+            </span>
+          </>
+        )}
+      </button>
+    );
+  };
+  const searching = query.trim().length > 0;
+  const showItemPane = searching || menuLevel === 'items';
+  const openCategory = (id: number) => {
+    setQuery('');
+    setSelectedCatId(id);
+    setMenuLevel('items');
+  };
+  const leaveItems = () => {
+    if (query.trim()) {
+      setQuery('');
+      return;
+    }
+    setMenuLevel('categories');
+  };
   const showingComments =
     !query.trim() && hasTables && selectedCatId === COMMENTS_CAT_ID;
   const itemTileCount = showingComments
@@ -3314,11 +3375,7 @@ export default function OrderPage() {
       </div>
 
       {showMenuPane ? (
-        <div
-          className={`pane:col-span-2 min-h-0 min-w-0 h-full flex flex-1 flex-col ${
-            lockOrderScroll || columnMenu ? 'overflow-hidden' : 'overflow-auto'
-          }`}
-        >
+        <div className="pane:col-span-2 flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           <div className="relative mb-3 w-full shrink-0">
             <span className="pointer-events-none absolute left-3 top-1/2 z-[1] -translate-y-1/2 text-[color:var(--pos-fg-muted)]">
               <IconSearch />
@@ -3354,146 +3411,153 @@ export default function OrderPage() {
               {columnMenu ? <IconGrid /> : <IconList />}
             </button>
           </div>
+          {showItemPane ? (
+            <>
+              <div className="mb-3 flex shrink-0 items-center gap-2">
+                <button
+                  type="button"
+                  className="pos-ticket-iconbtn"
+                  onClick={leaveItems}
+                  aria-label={
+                    searching
+                      ? t('order.clearSearch')
+                      : t('order.backToCategories')
+                  }
+                  title={
+                    searching
+                      ? t('order.clearSearch')
+                      : t('order.backToCategories')
+                  }
+                >
+                  <IconChevronLeft />
+                </button>
+                <div className="min-w-0 flex-1 truncate text-[15px] font-semibold leading-tight">
+                  {searching
+                    ? t('order.searchResults')
+                    : String(selected?.name || '')}
+                </div>
+              </div>
+              {searching && !showingComments && filteredItems.length === 0 ? (
+                <p className="mb-2 shrink-0 text-sm text-[color:var(--pos-fg-muted)]">
+                  {t('order.searchEmpty')}
+                </p>
+              ) : null}
+            </>
+          ) : null}
           <div
             className={
-              columnMenu ? 'flex min-h-0 min-w-0 flex-1 gap-2' : 'contents'
+              showItemPane
+                ? columnMenu
+                  ? 'grid min-h-0 min-w-0 flex-1 grid-cols-1 content-start gap-2 overflow-x-hidden overflow-y-auto overscroll-x-none overscroll-y-contain touch-pan-y auto-rows-[6.25rem] min-[380px]:grid-cols-2 sm:grid-cols-3'
+                  : 'grid min-h-0 min-w-0 flex-1 grid-cols-2 content-start gap-2 overflow-x-hidden overflow-y-auto overscroll-y-contain auto-rows-[6.25rem] sm:grid-cols-3'
+                : columnMenu
+                  ? 'pos-menu-cat-list'
+                  : 'pos-menu-cats-grid pos-menu-cats-grid--fill'
             }
           >
-            <div
-              className={columnMenu ? 'pos-menu-rail' : 'pos-menu-cats-grid'}
-            >
-              {/* Favourites tab */}
-              <button
-                key={FAVOURITES_CAT_ID}
-                onClick={() => setSelectedCatId(FAVOURITES_CAT_ID)}
-                className={`pos-menu-cat ${catClass} ${
-                  selected?.id === FAVOURITES_CAT_ID
-                    ? 'pos-menu-cat--active'
-                    : ''
-                }`}
-              >
-                <span className="pos-menu-cat-label">
-                  <span className="pos-menu-cat-mark">
-                    <IconHeart className="size-3.5 text-pink-400" />
-                  </span>
-                  <span className="min-w-0 line-clamp-2">
-                    {t('order.favourites')}
-                  </span>
-                </span>
-              </button>
-              {hasTables ? (
-                <button
-                  key={COMMENTS_CAT_ID}
-                  onClick={() => setSelectedCatId(COMMENTS_CAT_ID)}
-                  className={`relative pos-menu-cat ${catClass} ${
-                    selected?.id === COMMENTS_CAT_ID
-                      ? 'pos-menu-cat--active'
-                      : ''
-                  }`}
-                >
-                  <span className="pos-menu-cat-label">
-                    <CategorySwatch color={COMMENT_TILE_BG} />
-                    <span className="min-w-0 line-clamp-2">
-                      {t('order.comments')}
-                    </span>
-                  </span>
-                </button>
-              ) : null}
-              {categories.map((c) => {
-                const tabColor = c.color || null;
-                const isActive = selected?.id === c.id;
-                return (
-                  <button
-                    key={c.id}
-                    onClick={() => setSelectedCatId(c.id)}
-                    className={`relative pos-menu-cat ${catClass} ${
-                      isActive ? 'pos-menu-cat--active' : ''
-                    }`}
-                  >
-                    <span className="pos-menu-cat-label">
-                      <CategorySwatch color={tabColor || FALLBACK_TILE_BG} />
-                      <span className="min-w-0 line-clamp-2">{c.name}</span>
-                    </span>
-                  </button>
-                );
-              })}
-              {Array.from({ length: catPad }, (_, i) => (
-                <div
-                  key={`cat-pad-${i}`}
-                  className="pos-menu-cat pos-menu-cat--grid pos-menu-cat--pad"
-                  aria-hidden
-                />
-              ))}
-            </div>
-            <div
-              className={
-                columnMenu
-                  ? 'grid min-h-0 min-w-0 flex-1 grid-cols-1 content-start gap-2 overflow-x-hidden overflow-y-auto overscroll-x-none overscroll-y-contain touch-pan-y auto-rows-[6.25rem] min-[380px]:grid-cols-2 sm:grid-cols-3'
-                  : 'grid grid-cols-2 content-start gap-2 auto-rows-[6.25rem] sm:grid-cols-3'
-              }
-            >
-              {!query.trim() &&
-              hasTables &&
-              selectedCatId === COMMENTS_CAT_ID ? (
-                <>
-                  {[...commentPresets, ...customCommentButtons].map(
-                    (phrase) => (
-                      <button
-                        key={phrase}
-                        type="button"
-                        className="pos-menu-tile cursor-pointer"
-                        style={menuTileStyle(COMMENT_TILE_BG, uiTheme)}
-                        disabled={ticketSyncing || busyAction != null}
-                        onClick={() => appendOrderComment(phrase)}
-                      >
-                        <div className="font-medium leading-snug">{phrase}</div>
-                      </button>
-                    ),
-                  )}
-                  <button
-                    type="button"
-                    className="pos-menu-tile cursor-pointer font-medium leading-snug"
-                    style={{
-                      backgroundColor: COMMENT_CUSTOM_BTN_BG,
-                      color: '#ffffff',
-                    }}
-                    disabled={ticketSyncing || busyAction != null}
-                    onClick={() => {
-                      setCustomCommentInput('');
-                      setCustomCommentOpen(true);
-                    }}
-                  >
-                    {t('order.writeComment')}
-                  </button>
-                </>
-              ) : null}
-              {(!query.trim() && selectedCatId === COMMENTS_CAT_ID
-                ? []
-                : filteredItems
-              ).map((i: MenuItemDTO) => (
-                <MenuItemTile
-                  key={i.id}
-                  item={i}
-                  isFav={fav.isFav(user?.id || null, i.sku)}
-                  locked={ticketSyncing || busyAction != null}
-                  uiTheme={uiTheme}
-                  categoryColor={categoryColorById.get(Number(i.categoryId))}
-                  qty={qtyBySku.get(i.sku) || 0}
-                  showQtyBubble={!twoPane}
-                  labels={menuTileLabels}
-                  onAdd={addMenuItemToSale}
-                  onToggleFav={toggleFavSku}
-                  formatPrice={formatMoney}
-                />
-              ))}
-              {Array.from({ length: itemPad }, (_, i) => (
-                <div
-                  key={`item-pad-${i}`}
-                  className="pos-menu-tile pos-menu-tile--pad"
-                  aria-hidden
-                />
-              ))}
-            </div>
+            {showItemPane ? null : (
+              <>
+                {renderCategoryCard({
+                  key: FAVOURITES_CAT_ID,
+                  active: false,
+                  color: FAVOURITES_TILE_BG,
+                  icon: 'heart',
+                  name: t('order.favourites'),
+                  count: favouriteCount,
+                  onClick: () => openCategory(FAVOURITES_CAT_ID),
+                })}
+                {hasTables
+                  ? renderCategoryCard({
+                      key: COMMENTS_CAT_ID,
+                      active: false,
+                      color: COMMENT_TILE_BG,
+                      icon: 'message-square',
+                      name: t('order.comments'),
+                      count:
+                        commentPresets.length + customCommentButtons.length,
+                      onClick: () => openCategory(COMMENTS_CAT_ID),
+                    })
+                  : null}
+                {categories.map((c) =>
+                  renderCategoryCard({
+                    key: c.id,
+                    active: false,
+                    color: c.color || FALLBACK_TILE_BG,
+                    icon: resolveCategoryIcon(c.icon, c.name),
+                    name: c.name,
+                    count: c.items.length,
+                    onClick: () => openCategory(c.id),
+                  }),
+                )}
+              </>
+            )}
+            {showItemPane ? (
+              <>
+                {!query.trim() &&
+                hasTables &&
+                selectedCatId === COMMENTS_CAT_ID ? (
+                  <>
+                    {[...commentPresets, ...customCommentButtons].map(
+                      (phrase) => (
+                        <button
+                          key={phrase}
+                          type="button"
+                          className="pos-menu-tile cursor-pointer"
+                          style={menuTileStyle(COMMENT_TILE_BG, uiTheme)}
+                          disabled={ticketSyncing || busyAction != null}
+                          onClick={() => appendOrderComment(phrase)}
+                        >
+                          <div className="font-medium leading-snug">
+                            {phrase}
+                          </div>
+                        </button>
+                      ),
+                    )}
+                    <button
+                      type="button"
+                      className="pos-menu-tile cursor-pointer font-medium leading-snug"
+                      style={{
+                        backgroundColor: COMMENT_CUSTOM_BTN_BG,
+                        color: '#ffffff',
+                      }}
+                      disabled={ticketSyncing || busyAction != null}
+                      onClick={() => {
+                        setCustomCommentInput('');
+                        setCustomCommentOpen(true);
+                      }}
+                    >
+                      {t('order.writeComment')}
+                    </button>
+                  </>
+                ) : null}
+                {(!query.trim() && selectedCatId === COMMENTS_CAT_ID
+                  ? []
+                  : filteredItems
+                ).map((i: MenuItemDTO) => (
+                  <MenuItemTile
+                    key={i.id}
+                    item={i}
+                    isFav={fav.isFav(user?.id || null, i.sku)}
+                    locked={ticketSyncing || busyAction != null}
+                    uiTheme={uiTheme}
+                    categoryColor={categoryColorById.get(Number(i.categoryId))}
+                    qty={qtyBySku.get(i.sku) || 0}
+                    showQtyBubble={!twoPane}
+                    labels={menuTileLabels}
+                    onAdd={addMenuItemToSale}
+                    onToggleFav={toggleFavSku}
+                    formatPrice={formatMoney}
+                  />
+                ))}
+                {Array.from({ length: itemPad }, (_, i) => (
+                  <div
+                    key={`item-pad-${i}`}
+                    className="pos-menu-tile pos-menu-tile--pad"
+                    aria-hidden
+                  />
+                ))}
+              </>
+            ) : null}
           </div>
         </div>
       ) : null}
