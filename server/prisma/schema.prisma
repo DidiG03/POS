@@ -123,6 +123,8 @@ model Category {
   sortOrder Int        @default(0)
   active    Boolean    @default(true)
   color     String?
+  /// Lucide id from the till menu. Null means the till guesses from the name.
+  icon      String?
   items     MenuItem[]
 
   @@index([businessId])

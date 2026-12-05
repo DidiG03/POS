@@ -322,14 +322,14 @@ describe('waiter UI stays responsive', () => {
       'const ticketFullySettled',
     );
     expect(qtyBySku).toContain('if (l.staged !== true) continue;');
-    expect(order).toContain('pos-menu-cat-dot');
-    expect(order).toContain('tabColor || FALLBACK_TILE_BG');
+    expect(order).toContain('pos-menu-cat-icon');
+    expect(order).toContain('c.color || FALLBACK_TILE_BG');
     expect(order).not.toMatch(/\{tabColor \? \(/);
     expect(read('src/renderer/styles/index.css')).toContain(
       'contain-intrinsic-size: auto 5.75rem',
     );
     expect(read('src/renderer/styles/index.css')).toContain(
-      '.pos-menu-cat-dot',
+      '.pos-menu-cat-icon',
     );
   });
 

@@ -18,6 +18,7 @@
 export const LOCAL_SCHEMA_REPAIR_STATEMENTS: readonly string[] = [
   `ALTER TABLE "Category" ADD COLUMN "kdsStation" TEXT;`,
   `ALTER TABLE "Category" ADD COLUMN "color" TEXT;`,
+  `ALTER TABLE "Category" ADD COLUMN "icon" TEXT;`,
   `ALTER TABLE "MenuItem" ADD COLUMN "station" TEXT NOT NULL DEFAULT 'KITCHEN';`,
   `ALTER TABLE "MenuItem" ADD COLUMN "isKg" BOOLEAN NOT NULL DEFAULT false;`,
   `ALTER TABLE "MenuItem" ADD COLUMN "stockLevel" TEXT NOT NULL DEFAULT 'OK';`,

@@ -519,6 +519,8 @@ export interface MenuCategoryDTO {
   sortOrder: number;
   active: boolean;
   color?: string | null;
+  /** Icon id from `categoryIcon.ts`. Null = guess from the name. */
+  icon?: string | null;
   kdsStation?: 'KITCHEN' | 'BAR' | 'DESSERT' | null;
   items: MenuItemDTO[];
 }
@@ -529,6 +531,7 @@ export const CreateMenuCategoryInputSchema = z.object({
   name: z.string().min(1),
   sortOrder: z.number().int().min(0).optional(),
   color: z.string().optional().nullable(),
+  icon: z.string().max(40).optional().nullable(),
   active: z.boolean().optional(),
   kdsStation: KdsStationSchema.nullable().optional(),
 });
@@ -541,6 +544,7 @@ export const UpdateMenuCategoryInputSchema = z.object({
   name: z.string().min(1).optional(),
   sortOrder: z.number().int().min(0).optional(),
   color: z.string().optional().nullable(),
+  icon: z.string().max(40).optional().nullable(),
   active: z.boolean().optional(),
   kdsStation: KdsStationSchema.nullable().optional(),
 });

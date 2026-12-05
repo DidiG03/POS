@@ -135,7 +135,10 @@ export function SearchInput({
         value={value}
         placeholder={placeholder}
         onChange={(e) => onValueChange(e.target.value)}
-        className="pos-input pl-9 [&::-webkit-search-cancel-button]:appearance-none"
+        className={cn(
+          'pos-input pl-9 [&::-webkit-search-cancel-button]:appearance-none',
+          value && 'pr-8',
+        )}
         {...rest}
       />
       {value ? (

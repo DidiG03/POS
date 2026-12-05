@@ -26,7 +26,14 @@ import {
 } from '../../components/icons';
 import { KebabMenu } from '../components/SettingsChrome';
 import { Button, IconButton } from '../../components/ui/Button';
-import { Field, Input, Select, Switch } from '../../components/ui/Field';
+import {
+  Field,
+  Input,
+  SearchInput,
+  Select,
+  Switch,
+} from '../../components/ui/Field';
+import { menuItemMatchesQuery } from '../../utils/menuItemSearch';
 import { Badge } from '../../components/ui/Badge';
 import { EmptyState } from '../../components/ui/Surface';
 import { cn } from '../../components/ui/cn';
@@ -38,6 +45,11 @@ import {
   seedCostLines,
   type ItemCostLine,
 } from '@shared/itemCost';
+import { resolveCategoryIcon, type CategoryIconId } from '@shared/categoryIcon';
+import {
+  CategoryGlyph,
+  CategoryIconPicker,
+} from '../../components/CategoryGlyph';
 
 type MenuItem = {
   id: number;
@@ -61,6 +73,7 @@ type MenuCategory = {
   sortOrder: number;
   active: boolean;
   color?: string | null;
+  icon?: string | null;
   kdsStation?: KdsStation | null;
   items: MenuItem[];
 };
@@ -335,6 +348,8 @@ export default function AdminMenuPage() {
   const [newCatName, setNewCatName] = useState<NewCategorySelection>('');
   const [newCatCustomName, setNewCatCustomName] = useState('');
   const [newCatColor, setNewCatColor] = useState<string>('#22c55e');
+  const [newCatIcon, setNewCatIcon] = useState<CategoryIconId>('utensils');
+  const [newCatIconTouched, setNewCatIconTouched] = useState(false);
   const [newCatKdsStation, setNewCatKdsStation] = useState<KdsStation | ''>('');
 
   const resolvedNewCatName = useMemo(() => {
@@ -349,6 +364,11 @@ export default function AdminMenuPage() {
     return cats.some((c) => c.name.trim().toLowerCase() === n);
   }, [resolvedNewCatName, cats]);
 
+  useEffect(() => {
+    if (newCatIconTouched) return;
+    setNewCatIcon(resolveCategoryIcon(null, resolvedNewCatName));
+  }, [newCatIconTouched, resolvedNewCatName]);
+
   const canAddCategory =
     resolvedNewCatName.length > 0 &&
     !newCatNameTaken &&
@@ -356,6 +376,39 @@ export default function AdminMenuPage() {
     !billingPaused;
 
   const [showAddItem, setShowAddItem] = useState(false);
+  const [itemQuery, setItemQuery] = useState('');
+  const searchActive = itemQuery.trim().length > 0;
+
+  const searchGroups = useMemo(() => {
+    const current: { item: MenuItem; category: MenuCategory }[] = [];
+    const other: { item: MenuItem; category: MenuCategory }[] = [];
+    if (!searchActive) return { current, other, total: 0 };
+    for (const category of cats) {
+      for (const item of category.items || []) {
+        if (
+          !menuItemMatchesQuery(
+            {
+              name: item.name,
+              sku: item.sku,
+              price: item.price,
+              vatRate: item.vatRate,
+              costPrice: item.costPrice,
+              stockRemaining: item.stockRemaining,
+              isKg: item.isKg,
+              categoryName: category.name,
+            },
+            itemQuery,
+          )
+        ) {
+          continue;
+        }
+        const row = { item, category };
+        if (selected && category.id === selected.id) current.push(row);
+        else other.push(row);
+      }
+    }
+    return { current, other, total: current.length + other.length };
+  }, [cats, itemQuery, searchActive, selected]);
 
   async function withSaving<T>(label: string, fn: () => Promise<T>) {
     setSaving(label);
@@ -380,11 +433,14 @@ export default function AdminMenuPage() {
       const resp = await window.api.menu.createCategory({
         name: resolvedNewCatName,
         color: newCatColor,
+        icon: newCatIcon,
         kdsStation: newCatKdsStation || null,
       } as any);
       setNewCatName('');
       setNewCatCustomName('');
       setNewCatKdsStation('');
+      setNewCatIcon('utensils');
+      setNewCatIconTouched(false);
       setShowAddCategory(false);
       await reload();
       const createdId = Number((resp as any)?.id || 0);
@@ -393,6 +449,41 @@ export default function AdminMenuPage() {
         setMobileDetailOpen(true);
       }
     });
+  }
+
+  function renderMenuItem(
+    it: MenuItem,
+    category: MenuCategory,
+    showCategory: boolean,
+  ) {
+    return (
+      <ItemRow
+        key={it.id}
+        item={it}
+        categoryLabel={showCategory ? category.name : undefined}
+        kdsStation={category.kdsStation ?? null}
+        disabled={busy}
+        onSave={(patch) =>
+          withSaving('update-item', async () => {
+            await window.api.menu.updateItem({
+              id: it.id,
+              ...patch,
+            } as any);
+            await reload();
+          })
+        }
+        onDelete={() =>
+          withSaving('delete-item', async () => {
+            const ok = window.confirm(
+              t('adminMenu.deleteItemConfirm', { name: it.name }),
+            );
+            if (!ok) return;
+            await window.api.menu.deleteItem(it.id);
+            await reload();
+          })
+        }
+      />
+    );
   }
 
   if (loading) return <PageSpinner message={t('adminMenu.loading')} />;
@@ -574,6 +665,19 @@ export default function AdminMenuPage() {
                   />
                 </div>
               )}
+              <Field
+                label={t('adminMenu.categoryIcon')}
+                hint={t('adminMenu.categoryIconHint')}
+              >
+                <CategoryIconPicker
+                  value={newCatIcon}
+                  disabled={busy}
+                  onChange={(next) => {
+                    setNewCatIconTouched(true);
+                    setNewCatIcon(next);
+                  }}
+                />
+              </Field>
             </div>
           ) : null}
 
@@ -617,12 +721,18 @@ export default function AdminMenuPage() {
                       onClick={() => {
                         setSelectedId(c.id);
                         setMobileDetailOpen(true);
+                        setItemQuery('');
                       }}
                     >
                       <span
-                        className="inline-block size-2.5 shrink-0 rounded-full"
+                        className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-white"
                         style={{ backgroundColor: c.color || '#374151' }}
-                      />
+                      >
+                        <CategoryGlyph
+                          id={resolveCategoryIcon(c.icon, c.name)}
+                          className="size-4"
+                        />
+                      </span>
                       <span className="min-w-0 truncate">{c.name}</span>
                       {hasTables && c.kdsStation ? (
                         <Badge className="shrink-0 text-[10px]">
@@ -642,6 +752,7 @@ export default function AdminMenuPage() {
                           onSelect: () => {
                             setSelectedId(c.id);
                             setMobileDetailOpen(true);
+                            setItemQuery('');
                             setEditCategoryId(c.id);
                           },
                           disabled: busy,
@@ -677,46 +788,74 @@ export default function AdminMenuPage() {
             mobileDetailOpen ? 'flex' : 'hidden',
           )}
         >
-          <div className="flex items-center gap-2 border-b border-white/7 px-3 py-2.5 sm:px-4">
-            <IconButton
-              className="md:hidden"
-              label={t('common.back')}
-              icon={<IconChevronLeft />}
-              onClick={() => setMobileDetailOpen(false)}
-            />
-            <div className="min-w-0 flex-1">
-              <div className="truncate text-[13px] font-semibold text-gray-100">
-                {selected
-                  ? selected.name
-                  : t(
-                      hasTables
-                        ? 'adminMenu.menuEditor'
-                        : 'adminMenu.catalogEditor',
-                    )}
-              </div>
-              {selected ? (
-                <div className="text-[11px] text-gray-500">
-                  {t('adminMenu.itemCount', {
-                    count: selected.items?.length || 0,
-                  })}
+          <div className="flex flex-wrap items-center gap-2 border-b border-white/7 px-3 py-2.5 sm:px-4 md:grid md:grid-cols-[minmax(max-content,1fr)_minmax(12rem,28rem)_minmax(max-content,1fr)] md:items-center md:gap-3">
+            <div className="flex min-w-0 items-center gap-2">
+              <IconButton
+                className="md:hidden"
+                label={t('common.back')}
+                icon={<IconChevronLeft />}
+                onClick={() => setMobileDetailOpen(false)}
+              />
+              <div className="min-w-0">
+                <div className="truncate text-[13px] font-semibold text-gray-100">
+                  {selected
+                    ? selected.name
+                    : t(
+                        hasTables
+                          ? 'adminMenu.menuEditor'
+                          : 'adminMenu.catalogEditor',
+                      )}
                 </div>
+                {searchActive ? (
+                  <div className="text-[11px] text-gray-500">
+                    {t('adminMenu.searchCount', { count: searchGroups.total })}
+                  </div>
+                ) : selected ? (
+                  <div className="text-[11px] text-gray-500">
+                    {t('adminMenu.itemCount', {
+                      count: selected.items?.length || 0,
+                    })}
+                  </div>
+                ) : null}
+              </div>
+            </div>
+            {cats.length > 0 ? (
+              <SearchInput
+                value={itemQuery}
+                onValueChange={setItemQuery}
+                placeholder={t('adminMenu.searchPlaceholder')}
+                aria-label={t('adminMenu.searchPlaceholder')}
+                autoComplete="off"
+                autoCorrect="off"
+                spellCheck={false}
+                className="w-full min-w-[12rem] flex-1 md:w-auto"
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape' && itemQuery) {
+                    e.preventDefault();
+                    setItemQuery('');
+                  }
+                }}
+              />
+            ) : (
+              <div className="hidden md:block" />
+            )}
+            <div className="ml-auto flex shrink-0 items-center justify-end gap-2 md:ml-0">
+              {saving ? (
+                <span className="text-[11px] text-gray-500">
+                  {t('common.saving')}
+                </span>
+              ) : null}
+              {selected ? (
+                <Button
+                  size="sm"
+                  icon={<IconPlus />}
+                  disabled={busy}
+                  onClick={() => setShowAddItem(true)}
+                >
+                  {t('adminMenu.addItem')}
+                </Button>
               ) : null}
             </div>
-            {saving ? (
-              <span className="text-[11px] text-gray-500">
-                {t('common.saving')}
-              </span>
-            ) : null}
-            {selected ? (
-              <Button
-                size="sm"
-                icon={<IconPlus />}
-                disabled={busy}
-                onClick={() => setShowAddItem(true)}
-              >
-                {t('adminMenu.addItem')}
-              </Button>
-            ) : null}
           </div>
 
           <div className="min-h-0 flex-1 overflow-auto">
@@ -742,7 +881,7 @@ export default function AdminMenuPage() {
               </div>
             ) : null}
 
-            {!selected ? (
+            {!selected && !searchActive ? (
               <EmptyState
                 title={t(
                   hasTables
@@ -751,7 +890,34 @@ export default function AdminMenuPage() {
                 )}
                 description={t('adminMenu.selectCategoryHint')}
               />
-            ) : selected.items.length === 0 ? (
+            ) : searchActive && searchGroups.total === 0 ? (
+              <EmptyState
+                title={t('adminMenu.searchEmpty')}
+                description={t('adminMenu.searchEmptyHint')}
+              />
+            ) : searchActive ? (
+              <div>
+                {searchGroups.current.length > 0 ? (
+                  <div className="divide-y divide-white/6">
+                    {searchGroups.current.map(({ item, category }) =>
+                      renderMenuItem(item, category, false),
+                    )}
+                  </div>
+                ) : null}
+                {searchGroups.other.length > 0 ? (
+                  <>
+                    <div className="pos-section-label px-4 pb-1 pt-3">
+                      {t('adminMenu.searchOtherCategories')}
+                    </div>
+                    <div className="divide-y divide-white/6">
+                      {searchGroups.other.map(({ item, category }) =>
+                        renderMenuItem(item, category, true),
+                      )}
+                    </div>
+                  </>
+                ) : null}
+              </div>
+            ) : selected && selected.items.length === 0 ? (
               <EmptyState
                 title={t('adminMenu.noItems')}
                 description={t(
@@ -770,37 +936,13 @@ export default function AdminMenuPage() {
                   </Button>
                 }
               />
-            ) : (
+            ) : selected ? (
               <div className="divide-y divide-white/6">
-                {selected.items.map((it) => (
-                  <ItemRow
-                    key={it.id}
-                    item={it}
-                    kdsStation={selected.kdsStation ?? null}
-                    disabled={busy}
-                    onSave={(patch) =>
-                      withSaving('update-item', async () => {
-                        await window.api.menu.updateItem({
-                          id: it.id,
-                          ...patch,
-                        } as any);
-                        await reload();
-                      })
-                    }
-                    onDelete={() =>
-                      withSaving('delete-item', async () => {
-                        const ok = window.confirm(
-                          t('adminMenu.deleteItemConfirm', { name: it.name }),
-                        );
-                        if (!ok) return;
-                        await window.api.menu.deleteItem(it.id);
-                        await reload();
-                      })
-                    }
-                  />
-                ))}
+                {selected.items.map((it) =>
+                  renderMenuItem(it, selected, false),
+                )}
               </div>
-            )}
+            ) : null}
           </div>
         </section>
       </div>
@@ -1574,6 +1716,7 @@ function CategoryEditor({
     name?: string;
     sortOrder?: number;
     color?: string | null;
+    icon?: string | null;
     active?: boolean;
     kdsStation?: KdsStation | null;
   }) => Promise<any>;
@@ -1598,6 +1741,9 @@ function CategoryEditor({
   const [kdsStation, setKdsStation] = useState<KdsStation | ''>(
     (category.kdsStation as KdsStation | null) ?? '',
   );
+  const [icon, setIcon] = useState<CategoryIconId>(() =>
+    resolveCategoryIcon(category.icon, category.name),
+  );
 
   useEffect(() => {
     setName(category.name);
@@ -1607,11 +1753,13 @@ function CategoryEditor({
     setColorText(next);
     setSortOrder(String(category.sortOrder ?? 0));
     setKdsStation((category.kdsStation as KdsStation | null) ?? '');
+    setIcon(resolveCategoryIcon(category.icon, category.name));
   }, [
     category.id,
     category.name,
     category.sortOrder,
     category.color,
+    category.icon,
     category.kdsStation,
   ]);
 
@@ -1727,6 +1875,17 @@ function CategoryEditor({
             />
           </Field>
         ) : null}
+        <Field
+          className="md:col-span-12"
+          label={t('adminMenu.categoryIcon')}
+          hint={t('adminMenu.categoryIconHint')}
+        >
+          <CategoryIconPicker
+            value={icon}
+            onChange={setIcon}
+            disabled={disabled}
+          />
+        </Field>
       </div>
 
       <div className="flex flex-col gap-2 pt-1 sm:flex-row sm:justify-end">
@@ -1740,6 +1899,7 @@ function CategoryEditor({
             onSave({
               name: name.trim(),
               color: norm,
+              icon,
               sortOrder: Number(sortOrder || 0),
               kdsStation: kdsStation || null,
             });
@@ -1768,12 +1928,14 @@ function CategoryEditor({
 
 function ItemRow({
   item,
+  categoryLabel,
   kdsStation,
   disabled,
   onSave,
   onDelete,
 }: {
   item: MenuItem;
+  categoryLabel?: string;
   kdsStation: KdsStation | null;
   disabled: boolean;
   onSave: (patch: {
@@ -1826,6 +1988,9 @@ function ItemRow({
             {item.name}
           </div>
           <div className="mt-1 flex flex-wrap items-center gap-1">
+            {categoryLabel ? (
+              <Badge className="text-[10px]">{categoryLabel}</Badge>
+            ) : null}
             {kdsStation ? (
               <Badge className="text-[10px]">
                 {kdsLinkLabel(t, kdsStation)}

@@ -75,6 +75,7 @@ export function mapMenuCategoryForClient(
     sortOrder: c.sortOrder,
     active: c.active,
     color: c?.color ?? null,
+    icon: c?.icon ?? null,
     kdsStation: c?.kdsStation ?? null,
     items: items.map((i: any) => ({
       id: i.id,

@@ -142,6 +142,7 @@ import {
   UpdateMenuCategoryInputSchema,
   TransferTableInputSchema,
 } from '@shared/ipc';
+import { categoryIconOrNull } from '@shared/categoryIcon';
 import { salaryFromUser, salaryWriteData } from '@shared/staffSalary';
 import { isClockCaptureEnabled } from '@shared/clockCapture';
 import { shiftReopenBlockedUntil } from '@shared/shiftReopen';
@@ -3579,6 +3580,7 @@ ipcHandle('menu:createCategory', async (_e, payload) => {
       sortOrder: Number(input.sortOrder ?? 0),
       active: input.active ?? true,
       color: (input as any).color ?? null,
+      icon: categoryIconOrNull(input.icon),
       kdsStation: (input as any).kdsStation ?? null,
     } as any,
   });
@@ -3594,6 +3596,9 @@ ipcHandle('menu:updateCategory', async (_e, payload) => {
       : {}),
     ...((input as any).color !== undefined
       ? { color: (input as any).color }
+      : {}),
+    ...(input.icon !== undefined
+      ? { icon: categoryIconOrNull(input.icon) }
       : {}),
     ...(typeof input.active === 'boolean' ? { active: input.active } : {}),
     ...((input as any).kdsStation !== undefined

@@ -27,6 +27,7 @@ import {
   UpdateMenuCategoryInputSchema,
   UpdateUserInputSchema,
 } from '@shared/ipc';
+import { categoryIconOrNull } from '@shared/categoryIcon';
 import { salaryFromUser, salaryWriteData } from '@shared/staffSalary';
 import { resolveHostIntent } from '@shared/tableIntent';
 import { isStoreCounterArea } from '@shared/editionCapabilities';
@@ -2205,6 +2206,7 @@ export async function startApiServer(httpPort = 3333, httpsPort = 3443) {
               sortOrder: Number(input.sortOrder ?? 0),
               active: input.active ?? true,
               color: (input as any).color ?? null,
+              icon: categoryIconOrNull(input.icon),
               kdsStation: (input as any).kdsStation ?? null,
             } as any,
           });
@@ -2232,6 +2234,9 @@ export async function startApiServer(httpPort = 3333, httpsPort = 3443) {
               : {}),
             ...((input as any).color !== undefined
               ? { color: (input as any).color }
+              : {}),
+            ...(input.icon !== undefined
+              ? { icon: categoryIconOrNull(input.icon) }
               : {}),
             ...(typeof input.active === 'boolean'
               ? { active: input.active }

@@ -16,6 +16,7 @@ const cat = {
   sortOrder: 0,
   active: true,
   color: '#111',
+  icon: 'pizza',
   kdsStation: 'KITCHEN',
   items: [
     {
@@ -58,6 +59,7 @@ describe('mapMenuCategoryForClient', () => {
     expect(dto.items[0].costPrice).toBeUndefined();
     expect(dto.items[0].costBreakdown).toBeUndefined();
     expect(dto.color).toBe('#111');
+    expect(dto.icon).toBe('pizza');
   });
 
   it('keeps cost and inactive items for the admin till', () => {
