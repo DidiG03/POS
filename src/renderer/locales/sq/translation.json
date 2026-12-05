@@ -1065,7 +1065,7 @@
     "save": "Ruaj cilësimet e fiskalizimit",
     "saved": "U ruajt.",
     "reviewTitle": "Pagesa në pritje të kontrollit fiskal",
-    "reviewHelp": "Në pritje të dërgimit: arka i dërgon automatikisht (afat 48 orë). Të pakonfirmuarat ose korrigjimet kërkojnë dikë në easyPos, pastaj shënoni çfarë bëtë.",
+    "reviewHelp": "Në pritje të dërgimit: arka i dërgon vetë (afat 48 orë). Pa dërguar ose të refuzuara: shtypni Dërgo. Vetëm të pakonfirmuarat kërkojnë të kontrolloni docId në easyPos; korrigjimet bëhen në easyPos.",
     "reviewKindUnknown": "E pakonfirmuar",
     "reviewKindCorrection": "Kërkon korrigjim",
     "reviewKindDeferred": "Në pritje të dërgimit",
@@ -1138,7 +1138,10 @@
     "reviewResolved": "U zgjidh.",
     "reviewFailed": "Nuk u zgjidh kjo pagesë.",
     "reviewKindRejected": "Refuzuar nga easyPos",
-    "reviewKindNotSent": "Pa dërguar (fiskalizimi i fikur)"
+    "reviewKindNotSent": "Pa dërguar (fiskalizimi i fikur)",
+    "reviewNotSentHelp": "Kjo shitje u bë kur fiskalizimi ishte i fikur për këtë punonjës, ndaj nuk u dërgua kurrë në tatime. Nuk ka asgjë për të kërkuar në easyPos: shtypni Dërgo përsëri për ta fiskalizuar.",
+    "reviewRejectedHelp": "easyPos e refuzoi këtë faturë (arsyeja është më sipër), ndaj nuk është fiskalizuar. Rregulloni shkakun, pastaj shtypni Dërgo përsëri. Nuk ka asgjë për të kërkuar në easyPos.",
+    "reviewSendAgain": "Dërgo përsëri"
   },
   "kdsSettings": {
     "title": "Ekrani i kuzhinës (KDS)",

@@ -1065,7 +1065,7 @@
     "save": "Save fiskalizimi settings",
     "saved": "Saved.",
     "reviewTitle": "Payments awaiting fiscal check",
-    "reviewHelp": "Waiting to send: the till will transmit automatically (48-hour window). Unconfirmed or correction rows need someone to open easyPos, then say what you did.",
+    "reviewHelp": "Waiting to send: the till sends these by itself (48-hour window). Not sent or refused: press Send. Only Unconfirmed rows need you to look the docId up in easyPos first; corrections are filed in easyPos.",
     "reviewKindUnknown": "Unconfirmed",
     "reviewKindCorrection": "Correction needed",
     "reviewKindDeferred": "Waiting to send",
@@ -1138,7 +1138,10 @@
     "reviewResolved": "Resolved.",
     "reviewFailed": "Could not resolve this payment.",
     "reviewKindRejected": "Rejected by easyPos",
-    "reviewKindNotSent": "Not sent (fiskalizimi off)"
+    "reviewKindNotSent": "Not sent (fiskalizimi off)",
+    "reviewNotSentHelp": "This sale was taken while fiskalizimi was switched off for this staff member, so it was never sent to the tax office. There is nothing to look up in easyPos: press Send again to file it.",
+    "reviewRejectedHelp": "easyPos refused this invoice (the reason is above), so it is not filed. Fix the cause, then press Send again. There is nothing to look up in easyPos.",
+    "reviewSendAgain": "Send again"
   },
   "kdsSettings": {
     "title": "Kitchen Display (KDS)",
