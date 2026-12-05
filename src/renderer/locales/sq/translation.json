@@ -1069,7 +1069,7 @@
     "reviewKindUnknown": "E pakonfirmuar",
     "reviewKindCorrection": "Kërkon korrigjim",
     "reviewKindDeferred": "Në pritje të dërgimit",
-    "reviewDeferredHelp": "Shitja u mor kur fiskalizimi nuk arrihej. Arka do ta dërgojë të njëjtën faturë automatikisht. Duhet të mbërrijë te CIS brenda 48 orëve.",
+    "reviewDeferredHelp": "Arka ia dërgon vetë këtë faturë tatimeve, zakonisht brenda një minute sapo easyPos përgjigjet. Nuk keni çfarë të bëni, përveç nëse është ende këtu pas afatit 48 orë.",
     "reviewDeferredDeadline": "{{hours}} orë të mbetura",
     "reviewDeferredOverdue": "Ka kaluar afati 48-orësh — dërgoje nga SelfCare nëse nuk pastrohet vetë.",
     "reviewCorrectionHelp": "Kjo shitje u deklarua te tatimet dhe më pas u anulua, prandaj fatura më sipër nuk përputhet më me realitetin. Lëshoni një faturë korrigjuese në easyPos dhe pastaj shënojeni si të kryer.",

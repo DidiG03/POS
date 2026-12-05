@@ -1069,7 +1069,7 @@
     "reviewKindUnknown": "Unconfirmed",
     "reviewKindCorrection": "Correction needed",
     "reviewKindDeferred": "Waiting to send",
-    "reviewDeferredHelp": "The sale was taken while fiskalizimi was unreachable. The till will send this same invoice automatically. It must reach CIS within 48 hours.",
+    "reviewDeferredHelp": "The till sends this invoice to the tax office by itself, usually within a minute once easyPos answers. Nothing to do unless it is still here after the 48-hour limit.",
     "reviewDeferredDeadline": "{{hours}}h left",
     "reviewDeferredOverdue": "Past the 48-hour window — send via SelfCare if this does not clear.",
     "reviewCorrectionHelp": "This sale was already declared to the tax service and then voided, so the invoice above no longer matches what happened. Issue a corrective invoice in easyPos, then mark it done.",
