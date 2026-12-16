@@ -130,9 +130,11 @@ function ensurePackagedDefaults() {
     if (!String(process.env.POS_ALLOW_LAN || '').trim()) {
       process.env.POS_ALLOW_LAN = 'true';
     }
-    // Stripe billing API (license keys) hosted on Vercel.
+    // Stripe billing API (licence keys): billing-worker/ on Cloudflare
+    // Workers. It replaced the Vercel server (pos-billing-theta.vercel.app).
     if (!String(process.env.POS_BILLING_URL || '').trim()) {
-      process.env.POS_BILLING_URL = 'https://pos-billing-theta.vercel.app';
+      process.env.POS_BILLING_URL =
+        'https://onetap-billing.sefridkapllani.workers.dev';
     }
     // Remote view relay (cloud-relay/, Cloudflare Worker, `npm run deploy`).
     const REMOTE_RELAY_URL =

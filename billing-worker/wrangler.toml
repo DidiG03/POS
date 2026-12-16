@@ -1,0 +1,22 @@
+# OneTap billing API (replaces server/ on Vercel). Deploy: `npm run deploy`.
+# Secrets (`npx wrangler secret put NAME`):
+#   STRIPE_SECRET_KEY, LICENSE_SIGNING_SECRET (new; keep a copy you can read),
+#   RESEND_API_KEY, optional STRIPE_WEBHOOK_SECRET.
+name = "onetap-billing"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+# server/src/licenseKey.ts uses node:crypto and Buffer.
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+APP_BASE_URL = "https://onetap-billing.sefridkapllani.workers.dev"
+# Stripe price ids (not secret): copy from the Stripe dashboard → Products.
+STRIPE_PRICE_ID_RESTAURANT = "price_1SxTjbE56t08EVO0wCEkSPjF"
+STRIPE_PRICE_ID_STORE = "price_1UC1JpE56t08EVO07GjbTi51"
+LICENSE_EMAIL_FROM = "OneTap POS <sefridkapllani@codeorbit.tech>"
+# Keys signed with the old (Vercel) secret are accepted, when Stripe confirms
+# them, until this date. See src/migration.ts.
+OLD_KEYS_UNTIL = "2027-03-31T00:00:00Z"
+
+[observability]
+enabled = true
