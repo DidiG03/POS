@@ -1065,11 +1065,11 @@
     "save": "Save fiskalizimi settings",
     "saved": "Saved.",
     "reviewTitle": "Payments awaiting fiscal check",
-    "reviewHelp": "Waiting to send: the till will transmit automatically (48-hour window). Unconfirmed or correction rows need someone to open easyPos, then say what you did.",
+    "reviewHelp": "Waiting to send: the till sends these by itself (48-hour window). Not sent or refused: press Send. Only Unconfirmed rows need you to look the docId up in easyPos first; corrections are filed in easyPos.",
     "reviewKindUnknown": "Unconfirmed",
     "reviewKindCorrection": "Correction needed",
     "reviewKindDeferred": "Waiting to send",
-    "reviewDeferredHelp": "The sale was taken while fiskalizimi was unreachable. The till will send this same invoice automatically. It must reach CIS within 48 hours.",
+    "reviewDeferredHelp": "The till sends this invoice to the tax office by itself, usually within a minute once easyPos answers. Nothing to do unless it is still here after the 48-hour limit.",
     "reviewDeferredDeadline": "{{hours}}h left",
     "reviewDeferredOverdue": "Past the 48-hour window — send via SelfCare if this does not clear.",
     "reviewCorrectionHelp": "This sale was already declared to the tax service and then voided, so the invoice above no longer matches what happened. Issue a corrective invoice in easyPos, then mark it done.",
@@ -1138,7 +1138,10 @@
     "reviewResolved": "Resolved.",
     "reviewFailed": "Could not resolve this payment.",
     "reviewKindRejected": "Rejected by easyPos",
-    "reviewKindNotSent": "Not sent (fiskalizimi off)"
+    "reviewKindNotSent": "Not sent (fiskalizimi off)",
+    "reviewNotSentHelp": "This sale was taken while fiskalizimi was switched off for this staff member, so it was never sent to the tax office. There is nothing to look up in easyPos: press Send again to file it.",
+    "reviewRejectedHelp": "easyPos refused this invoice (the reason is above), so it is not filed. Fix the cause, then press Send again. There is nothing to look up in easyPos.",
+    "reviewSendAgain": "Send again"
   },
   "kdsSettings": {
     "title": "Kitchen Display (KDS)",

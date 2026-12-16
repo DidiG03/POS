@@ -2491,6 +2491,28 @@ function FiscalReviewPanel() {
                     </button>
                   </div>
                 </div>
+              ) : row.kind === 'not-sent' || row.kind === 'rejected' ? (
+                // Certainly not in easyPos (never sent, or refused): no
+                // lookup to do, just file it (the till checks this too).
+                <div className="mt-2 flex flex-col gap-2 border-t border-gray-700 pt-2">
+                  <div className="opacity-80">
+                    {row.kind === 'not-sent'
+                      ? t('fiscal.reviewNotSentHelp')
+                      : t('fiscal.reviewRejectedHelp')}
+                  </div>
+                  <div>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      className="px-3 py-1.5 rounded bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50"
+                      onClick={() =>
+                        void resolve(row.idempotencyKey, 'retry', row.kind)
+                      }
+                    >
+                      {t('fiscal.reviewSendAgain')}
+                    </button>
+                  </div>
+                </div>
               ) : open ? (
                 <div className="mt-2 flex flex-col gap-2 border-t border-gray-700 pt-2">
                   <div className="opacity-80">
