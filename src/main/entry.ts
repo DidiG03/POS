@@ -134,6 +134,12 @@ function ensurePackagedDefaults() {
     if (!String(process.env.POS_BILLING_URL || '').trim()) {
       process.env.POS_BILLING_URL = 'https://pos-billing-theta.vercel.app';
     }
+    // Remote view relay (cloud-relay/, Cloudflare Worker, `npm run deploy`).
+    const REMOTE_RELAY_URL =
+      'https://onetap-remote-relay.sefridkapllani.workers.dev';
+    if (REMOTE_RELAY_URL && !String(process.env.POS_REMOTE_URL || '').trim()) {
+      process.env.POS_REMOTE_URL = REMOTE_RELAY_URL;
+    }
     // Auto-updates: GitHub Releases source.
     if (!String(process.env.GITHUB_OWNER || '').trim()) {
       process.env.GITHUB_OWNER = 'DidiG03';

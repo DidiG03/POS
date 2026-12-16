@@ -28,6 +28,7 @@ import {
   IconMenuBook,
   IconSettings,
   IconTicket,
+  IconWifi,
 } from '../components/icons';
 import { PageSpinner } from '../components/PageSpinner';
 import { hydrateLicenseEditionFromSettings } from '../utils/hydrateLicenseEdition';
@@ -187,6 +188,16 @@ export default function AdminLayout() {
         labelKey: 'adminLayout.billEvents',
         icon: <IconReceipt />,
       },
+      // Remote view pairs *this* device, so only the Admin apps show it.
+      ...((window as any).api?.admin?.getRemoteView
+        ? [
+            {
+              to: '/admin/remote',
+              labelKey: 'remoteView.navLabel',
+              icon: <IconWifi />,
+            },
+          ]
+        : []),
       {
         to: '/admin/settings',
         labelKey: 'adminLayout.settings',

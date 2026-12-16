@@ -61,6 +61,10 @@ const AdminReviewPage = lazyPage(() => import('./app/pages/AdminReviewPage'));
 const KdsPage = lazyPage(() => import('./app/pages/KdsPage'));
 const KdsSetupPage = lazyPage(() => import('./app/pages/KdsSetupPage'));
 const AdminSetupPage = lazyPage(() => import('./app/pages/AdminSetupPage'));
+const RemoteViewPage = lazyPage(() => import('./app/pages/RemoteViewPage'));
+const RemoteViewSetupPage = lazyPage(
+  () => import('./app/pages/RemoteViewSetupPage'),
+);
 const SetupWizardPage = lazyPage(() => import('./app/pages/SetupWizardPage'));
 const ReservationsLoginPage = lazyPage(
   () => import('./app/pages/ReservationsLoginPage'),
@@ -596,6 +600,7 @@ export const routes: RouteObject[] = [
       { path: 'bill-events', element: withSuspense(<AdminBillEventsPage />) },
       { path: 'settings', element: withSuspense(<AdminSettingsPage />) },
       { path: 'setup', element: withSuspense(<SetupWizardPage />) },
+      { path: 'remote', element: withSuspense(<RemoteViewSetupPage />) },
     ],
   },
   // Standalone kitchen display window
@@ -608,6 +613,13 @@ export const routes: RouteObject[] = [
     path: '/kds-setup',
     element: (
       <RequireKdsAccess>{withSuspense(<KdsSetupPage />)}</RequireKdsAccess>
+    ),
+  },
+  // Remote view: works without the till (reads the cloud relay).
+  {
+    path: '/remote',
+    element: (
+      <RequireAdminApp>{withSuspense(<RemoteViewPage />)}</RequireAdminApp>
     ),
   },
   {

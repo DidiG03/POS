@@ -1623,6 +1623,10 @@ async function startHostDatabaseAndServicesOp(): Promise<void> {
     startReservationRetentionLoop();
     // Disk, backup and clock warnings to admins, once a day each.
     startTillHealthChecks();
+    // Remote view: encrypted snapshot to the relay, if an admin paired a device.
+    void import('./services/remoteView')
+      .then((m) => m.startRemoteView())
+      .catch((e) => console.warn('[remoteView] start failed:', e));
     // KDS: auto-bump stale tickets after 12 hours.
     startKdsAutoBumpLoop();
     // Tickets: auto-void stale open tables after 12 hours + notify.
@@ -1753,6 +1757,9 @@ app.on('before-quit', (event) => {
   stopPrintJobRetentionLoop();
   stopReservationRetentionLoop();
   stopTillHealthChecks();
+  void import('./services/remoteView')
+    .then((m) => m.stopRemoteView())
+    .catch(() => undefined);
   stopKdsAutoBumpLoop();
   stopAutoVoidStaleTicketsLoop();
   stopAutoCloseShiftsLoop();

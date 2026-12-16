@@ -1,0 +1,28 @@
+# OneTap remote-view relay. Deploy: `npm run deploy` (needs `wrangler login`).
+# Licences are checked with the billing server (BILLING_URL). Optional and
+# faster: `npx wrangler secret put LICENSE_SIGNING_SECRET` with the billing
+# server's value; when set and non-empty it is used instead.
+name = "onetap-remote-relay"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+
+[vars]
+# Used only when the BILLING service binding below is missing.
+BILLING_URL = "https://onetap-billing.sefridkapllani.workers.dev"
+
+# Licence checks go straight to the billing Worker (no public hop; a Worker
+# cannot fetch another workers.dev Worker on the same account by URL).
+[[services]]
+binding = "BILLING"
+service = "onetap-billing"
+
+[[durable_objects.bindings]]
+name = "VENUES"
+class_name = "VenueRelay"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["VenueRelay"]
+
+[observability]
+enabled = true

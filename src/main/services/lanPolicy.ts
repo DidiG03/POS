@@ -140,6 +140,13 @@ export const LAN_ROUTE_POLICIES: Readonly<Record<string, LanRoutePolicy>> = {
   'GET /admin/bill-events': { allow: ADMIN },
   'GET /admin/till-log': { allow: ADMIN },
   'GET /admin/till-health': { allow: ADMIN },
+  'GET /admin/remote-view': { allow: ADMIN },
+  'POST /admin/remote-view/enabled': { allow: ADMIN },
+  'POST /admin/remote-view/pair': {
+    allow: ADMIN,
+    note: 'hands the device its remote-view secret and key; LAN only, over the pinned TLS',
+  },
+  'POST /admin/remote-view/revoke': { allow: ADMIN },
   'GET /admin/overview': { allow: ADMIN },
   'GET /admin/sales-trends': { allow: ADMIN },
   'GET /admin/users': { allow: ADMIN },

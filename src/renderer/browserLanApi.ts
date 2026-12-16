@@ -1865,6 +1865,27 @@ export function installBrowserLanApi(): void {
       async getTillLog() {
         return await goLan('/admin/till-log');
       },
+      async getRemoteView() {
+        return await goLan('/admin/remote-view');
+      },
+      async setRemoteViewEnabled(enabled: boolean) {
+        return await goLan('/admin/remote-view/enabled', {
+          method: 'POST',
+          body: JSON.stringify({ enabled: enabled === true }),
+        });
+      },
+      async pairRemoteView(input: { deviceName: string }) {
+        return await goLan('/admin/remote-view/pair', {
+          method: 'POST',
+          body: JSON.stringify({ deviceName: input?.deviceName || '' }),
+        });
+      },
+      async revokeRemoteView(deviceId: string) {
+        return await goLan('/admin/remote-view/revoke', {
+          method: 'POST',
+          body: JSON.stringify({ deviceId }),
+        });
+      },
       async listBillEvents(input: any) {
         const q = new URLSearchParams();
         if (input?.from) q.set('from', String(input.from));

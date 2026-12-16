@@ -9,7 +9,7 @@ export function isAdminMobileBuild(): boolean {
 }
 
 /**
- * Hash for the Admin iOS shell. Keep an in-app `/admin*` route; otherwise
+ * Hash for the Admin iOS shell. Keep an in-app `/admin*` or `/remote` route; otherwise
  * go to PIN (`#/admin`) when a till is saved, or first-run setup.
  */
 export function adminMobileLaunchHash(
@@ -18,6 +18,8 @@ export function adminMobileLaunchHash(
 ): string {
   const hash = String(currentHash || '');
   if (hash.startsWith('#/admin')) return hash;
+  // Remote view reads the cloud relay and works without a till.
+  if (hash.startsWith('#/remote')) return hash;
   return String(host || '').trim() ? '#/admin' : '#/admin-setup';
 }
 

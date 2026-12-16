@@ -1405,6 +1405,17 @@ export interface ApiAdmin {
     savedElsewhereAt: string | null;
     freeBytes: number | null;
   }>;
+  /** Remote view status and paired devices (Admin companion only). */
+  getRemoteView?(): Promise<RemoteViewStatusDTO>;
+  setRemoteViewEnabled?(enabled: boolean): Promise<RemoteViewStatusDTO>;
+  /** Pairs *this* device; the result holds its secret and key. */
+  pairRemoteView?(input: {
+    deviceName: string;
+  }): Promise<
+    | { ok: true; pairing: import('./remoteView').RemotePairing }
+    | { ok: false; error: string }
+  >;
+  revokeRemoteView?(deviceId: string): Promise<RemoteViewStatusDTO>;
   /** The newest part of the till's log file (Admin companion only). */
   getTillLog?(): Promise<{
     ok: boolean;
@@ -2144,6 +2155,23 @@ export type FloorTableSnapshot = {
   kitchen?: 'none' | 'cooking' | 'served';
   /** Live lines on the bill (the floor poll ships no lines). */
   hasItems?: boolean;
+};
+
+/** `GET /admin/remote-view` (`services/remoteView.ts`). */
+export type RemoteViewStatusDTO = {
+  configured: boolean;
+  licensed: boolean;
+  enabled: boolean;
+  online: boolean;
+  lastPushAt: string | null;
+  lastError: string | null;
+  venueId: string | null;
+  devices: Array<{
+    id: string;
+    name: string;
+    pairedAt: string;
+    pairedBy: string | null;
+  }>;
 };
 
 export type FloorSnapshot = {

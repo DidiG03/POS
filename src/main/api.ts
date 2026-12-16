@@ -4914,6 +4914,48 @@ export async function startApiServer(httpPort = 3333, httpsPort = 3443) {
         const { readTillHealth } = await import('./services/tillHealthRead');
         return send(res, 200, await readTillHealth(), corsOrigin);
       }
+      // Remote view: the owner watches the venue from outside the LAN
+      // (`services/remoteView.ts`). Pairing happens here, on the LAN.
+      if (req.method === 'GET' && pathname === '/admin/remote-view') {
+        const rv = await import('./services/remoteView');
+        return send(res, 200, await rv.getRemoteViewStatus(), corsOrigin);
+      }
+      if (req.method === 'POST' && pathname === '/admin/remote-view/enabled') {
+        const rv = await import('./services/remoteView');
+        const input = (await parseJson(req)) as { enabled?: unknown };
+        const status = await rv.setRemoteViewEnabled(input?.enabled === true, {
+          userId: auth?.userId ?? null,
+          name: null,
+        });
+        return send(res, 200, status, corsOrigin);
+      }
+      if (req.method === 'POST' && pathname === '/admin/remote-view/pair') {
+        const rv = await import('./services/remoteView');
+        const input = (await parseJson(req)) as { deviceName?: unknown };
+        const actor = auth?.userId
+          ? await prisma.user
+              .findUnique({
+                where: { id: auth.userId },
+                select: { displayName: true },
+              })
+              .catch(() => null)
+          : null;
+        const result = await rv.pairRemoteDevice({
+          deviceName: String(input?.deviceName ?? ''),
+          actorUserId: auth?.userId ?? null,
+          actorName: actor?.displayName ?? null,
+        });
+        return send(res, result.ok ? 200 : 400, result, corsOrigin);
+      }
+      if (req.method === 'POST' && pathname === '/admin/remote-view/revoke') {
+        const rv = await import('./services/remoteView');
+        const input = (await parseJson(req)) as { deviceId?: unknown };
+        const status = await rv.revokeRemoteDevice(
+          String(input?.deviceId ?? ''),
+          auth?.userId ?? null,
+        );
+        return send(res, 200, status, corsOrigin);
+      }
       // The newest part of the till's log file, for support (`appLog.ts`).
       // Secrets are masked when each line is written.
       if (req.method === 'GET' && pathname === '/admin/till-log') {

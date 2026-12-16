@@ -40,6 +40,7 @@ import { bootTrace } from '@shared/bootTrace';
 import { POS_APP_UPDATE_REQUIRED } from '../utils/appUpdateEvent';
 import { toast } from '../stores/toasts';
 import { useIdleLock } from './useIdleLock';
+import { hasPairings as hasRemotePairings } from '../utils/remoteViewClient';
 
 const router = createHashRouter(routes);
 
@@ -145,6 +146,24 @@ function LicenseEditionSync() {
   return null;
 }
 
+/** Away from the venue: open what the till last sent to the relay. */
+function RemoteViewBootLink() {
+  const { t } = useTranslation();
+  if (!(window as any).__ADMIN_APP__ || !hasRemotePairings()) return null;
+  return (
+    <button
+      type="button"
+      className="pos-btn-primary mt-4"
+      onClick={() => {
+        window.location.hash = '#/remote';
+        window.location.reload();
+      }}
+    >
+      {t('remoteView.openAway')}
+    </button>
+  );
+}
+
 function sleep(ms: number) {
   return new Promise((r) => setTimeout(r, ms));
 }
@@ -170,6 +189,7 @@ function BootScreen({
           <PosServerScanPanel autoScan />
         </React.Suspense>
       ) : null}
+      {showScan ? <RemoteViewBootLink /> : null}
     </PageSpinner>
   );
 }
@@ -324,7 +344,9 @@ function Root() {
       const hash = String(window.location.hash || '');
       const onCompanionSetup =
         (isKdsApp && hash.startsWith('#/kds-setup')) ||
-        (isAdminApp && hash.startsWith('#/admin-setup'));
+        (isAdminApp && hash.startsWith('#/admin-setup')) ||
+        // Remote view reads the cloud relay, not the till.
+        (isAdminApp && hash.startsWith('#/remote'));
       if (onCompanionSetup) {
         setReady(true);
         return;

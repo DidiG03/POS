@@ -4,6 +4,7 @@ import { adminMobileLaunchHash } from './adminMobileBoot';
 describe('adminMobileLaunchHash', () => {
   it('keeps an existing admin route (PIN, setup, or a nested panel)', () => {
     expect(adminMobileLaunchHash('#/admin', '10.0.0.5')).toBe('#/admin');
+    expect(adminMobileLaunchHash('#/remote', '')).toBe('#/remote');
     expect(adminMobileLaunchHash('#/admin-setup', '')).toBe('#/admin-setup');
     expect(adminMobileLaunchHash('#/admin/settings', '10.0.0.5')).toBe(
       '#/admin/settings',
