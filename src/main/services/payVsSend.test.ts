@@ -24,9 +24,7 @@ vi.hoisted(() => {
   const dir = require('node:fs').mkdtempSync(
     require('node:path').join(require('node:os').tmpdir(), 'pay-vs-send-'),
   );
-  // One connection: the migrator's BEGIN and COMMIT must share it (under a
-  // busy parallel run the pool split them: "no transaction is active").
-  process.env.DATABASE_URL = `file:${dir}/pos.db?connection_limit=1`;
+  process.env.DATABASE_URL = `file:${dir}/pos.db`;
   (globalThis as any).__payVsSendDir = dir;
 });
 

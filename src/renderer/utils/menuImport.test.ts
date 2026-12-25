@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readSpreadsheet, writeSpreadsheet } from './spreadsheet';
 import {
   parseBarcode,
+  type MenuImportNote,
   parseMenuWorkbook,
   parseMoney,
   parseVatRate,
@@ -67,7 +68,7 @@ describe('parseVatRate', () => {
 
 describe('rowsFromSheet — category parsing', () => {
   it('uses a repeated per-row category column (Albanian headers)', () => {
-    const warnings: string[] = [];
+    const warnings: MenuImportNote[] = [];
     const aoa: unknown[][] = [
       ['Kategoria', 'Emri', 'Çmimi (Lekë)'],
       ['Sallata', 'Patate frture', 300],
@@ -90,7 +91,7 @@ describe('rowsFromSheet — category parsing', () => {
   });
 
   it('forward-fills a section-header category with blank cells below', () => {
-    const warnings: string[] = [];
+    const warnings: MenuImportNote[] = [];
     const aoa: unknown[][] = [
       ['Kategoria', 'Emri', 'Çmimi (Lekë)'],
       ['Sallata', null, null], // green section header row
@@ -116,7 +117,7 @@ describe('rowsFromSheet — category parsing', () => {
   });
 
   it('treats name-column section headers as categories when there is no category column', () => {
-    const warnings: string[] = [];
+    const warnings: MenuImportNote[] = [];
     const aoa: unknown[][] = [
       ['Name', 'Price'],
       ['STARTERS', null],
@@ -159,13 +160,13 @@ describe('barcodes (shop mode)', () => {
     const problems: string[] = [];
     expect(parseBarcode('8.7148E+12', (p) => problems.push(p))).toBeUndefined();
     expect(parseBarcode(12.5, (p) => problems.push(p))).toBeUndefined();
-    expect(problems).toHaveLength(2);
+    expect(problems).toEqual(['barcodeRounded', 'barcodeNotWhole']);
     expect(parseBarcode('')).toBeUndefined();
     expect(parseBarcode(null)).toBeUndefined();
   });
 
   it('reads the Kategoria / Emri / Çmimi / Barcode layout', () => {
-    const warnings: string[] = [];
+    const warnings: MenuImportNote[] = [];
     const rows = rowsFromSheet(
       'Menu',
       [
@@ -197,6 +198,15 @@ describe('barcodes (shop mode)', () => {
     const sheets = await readSpreadsheet(await file.arrayBuffer());
     const { rows, warnings } = parseMenuWorkbook(sheets);
     expect(rows.map((r) => r.sku)).toEqual(['8606017379393', undefined]);
-    expect(warnings.join(' ')).toContain('8606017379393');
+    expect(warnings).toEqual([
+      {
+        key: 'barcodeTwice',
+        params: {
+          code: '8606017379393',
+          kept: 'Doritos Nacho',
+          name: 'Doritos Nacho F1',
+        },
+      },
+    ]);
   });
 });

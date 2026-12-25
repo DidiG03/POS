@@ -29,9 +29,20 @@ export type ParsedMenuRow = {
   sku?: string;
 };
 
+/** What the owner should know about the file (`adminMenu.importNote.*`). */
+export type MenuImportNote = {
+  key:
+    | 'noPrice'
+    | 'noHeader'
+    | 'barcodeNotWhole'
+    | 'barcodeRounded'
+    | 'barcodeTwice';
+  params: Record<string, string>;
+};
+
 export type MenuParseResult = {
   rows: ParsedMenuRow[];
-  warnings: string[];
+  warnings: MenuImportNote[];
 };
 
 type ColumnMap = {
@@ -248,13 +259,13 @@ function parseStation(
  */
 export function parseBarcode(
   value: unknown,
-  onProblem?: (message: string) => void,
+  onProblem?: (key: 'barcodeNotWhole' | 'barcodeRounded') => void,
 ): string | undefined {
   if (value == null) return undefined;
   if (typeof value === 'number') {
     if (!Number.isFinite(value) || value <= 0) return undefined;
     if (!Number.isInteger(value) || !Number.isSafeInteger(value)) {
-      onProblem?.('is not a whole number');
+      onProblem?.('barcodeNotWhole');
       return undefined;
     }
     return String(value);
@@ -262,7 +273,7 @@ export function parseBarcode(
   const text = String(value).trim();
   if (!text) return undefined;
   if (/^\d+(?:[.,]\d+)?e\+?\d+$/i.test(text)) {
-    onProblem?.(`"${text}" was rounded by Excel`);
+    onProblem?.('barcodeRounded');
     return undefined;
   }
   const code = normalizeProductCode(text);
@@ -279,7 +290,7 @@ function cleanName(value: unknown): string {
 export function rowsFromSheet(
   sheetName: string,
   aoa: unknown[][],
-  warnings: string[],
+  warnings: MenuImportNote[],
 ): ParsedMenuRow[] {
   const nonEmpty = aoa.filter((r) => (r || []).some((c) => norm(c) !== ''));
   if (!nonEmpty.length) return [];
@@ -310,7 +321,7 @@ export function rowsFromSheet(
         if (name && cols.category == null) {
           currentCategory = name;
         } else if (name && !rawCat) {
-          warnings.push(`${sheetName}: skipped "${name}" — no readable price.`);
+          warnings.push({ key: 'noPrice', params: { sheet: sheetName, name } });
         }
         continue;
       }
@@ -326,10 +337,15 @@ export function rowsFromSheet(
           cols.station != null ? parseStation(row[cols.station]) : undefined,
         sku:
           cols.sku != null
-            ? parseBarcode(row[cols.sku], (problem) =>
-                warnings.push(
-                  `${sheetName}: "${name}" — barcode ${problem}; imported without it.`,
-                ),
+            ? parseBarcode(row[cols.sku], (key) =>
+                warnings.push({
+                  key,
+                  params: {
+                    sheet: sheetName,
+                    name,
+                    code: String(row[cols.sku!]).trim(),
+                  },
+                }),
               )
             : undefined,
       });
@@ -340,9 +356,7 @@ export function rowsFromSheet(
   // No header detected → positional fallback: first column is the name, the
   // first column that parses as a number is the price. Rows that have a label
   // but no number anywhere are treated as section headers (the category).
-  warnings.push(
-    `${sheetName}: no "Name"/"Price" header found — guessed columns (col 1 = name, first numeric column = price). Please verify the preview.`,
-  );
+  warnings.push({ key: 'noHeader', params: { sheet: sheetName } });
   let currentCategory = '';
   for (const row of nonEmpty) {
     const name = cleanName(row[0]);
@@ -379,7 +393,7 @@ export function rowsFromSheet(
 export function parseMenuWorkbook(
   sheets: Array<{ name: string; rows: unknown[][] }>,
 ): MenuParseResult {
-  const warnings: string[] = [];
+  const warnings: MenuImportNote[] = [];
   const rows: ParsedMenuRow[] = [];
   for (const sheet of sheets) {
     rows.push(...rowsFromSheet(sheet.name, sheet.rows, warnings));
@@ -406,17 +420,15 @@ export function parseMenuWorkbook(
     if (!row.sku) continue;
     const owner = barcodeOwner.get(row.sku);
     if (owner) {
-      warnings.push(
-        `Barcode ${row.sku} is on both "${owner.name}" and "${row.name}" — kept on "${owner.name}"; "${row.name}" is imported without a barcode.`,
-      );
+      warnings.push({
+        key: 'barcodeTwice',
+        params: { code: row.sku, kept: owner.name, name: row.name },
+      });
       row.sku = undefined;
     } else {
       barcodeOwner.set(row.sku, row);
     }
   }
 
-  if (!deduped.length && !warnings.length) {
-    warnings.push('No menu rows were found in the file.');
-  }
   return { rows: deduped, warnings };
 }

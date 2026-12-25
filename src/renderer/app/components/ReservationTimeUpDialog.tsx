@@ -6,16 +6,10 @@ import {
   formatReservationClock,
   formatReservationDuration,
 } from '@shared/reservationDuration';
-import { IconChevronDown, IconChevronUp } from '../../components/icons';
-
-function cleanIpcMessage(e: any, fallback: string): string {
-  const raw = String(e?.message || e || '').trim();
-  if (!raw) return fallback;
-  const m = raw.match(
-    /Error invoking remote method '[^']+':\s*(?:Error:\s*)?(.*)$/s,
-  );
-  return (m ? m[1] : raw).trim() || fallback;
-}
+import { IconChevronUp } from '../../components/icons';
+import { Button } from '../../components/ui/Button';
+import { Sheet } from '../../components/ui/Modal';
+import { errorMessage } from '../../utils/errorMessage';
 
 export function ReservationTimeUpDialog({
   reservation,
@@ -56,7 +50,7 @@ export function ReservationTimeUpDialog({
       });
       onResolved('extended', updated);
     } catch (e) {
-      setError(cleanIpcMessage(e, t('reservations.somethingWrong')));
+      setError(errorMessage(e, t('reservations.somethingWrong')));
     } finally {
       setBusy(null);
     }
@@ -74,7 +68,7 @@ export function ReservationTimeUpDialog({
       });
       onResolved('freed', updated);
     } catch (e) {
-      setError(cleanIpcMessage(e, t('reservations.somethingWrong')));
+      setError(errorMessage(e, t('reservations.somethingWrong')));
     } finally {
       setBusy(null);
     }
@@ -90,108 +84,81 @@ export function ReservationTimeUpDialog({
       >
         <button
           type="button"
-          className="w-full flex items-center gap-3 rounded-xl bg-rose-800 hover:bg-rose-700 border border-rose-500/40 shadow-lg px-3 py-3 text-left"
+          className="pos-danger-btn h-auto w-full px-3 py-3"
           onClick={() => setMinimized(false)}
           aria-expanded={false}
           title={t('reservations.timeFinishedExpand')}
         >
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-rose-950/50 text-sm font-semibold">
-            {label}
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block text-sm font-semibold truncate">
-              {extra > 0
-                ? t('reservations.timeFinishedMinimizedMore', {
-                    label,
-                    count: extra,
-                  })
-                : t('reservations.timeFinishedMinimized', { label })}
+          <span className="flex w-full items-center gap-3 text-left">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-black/25 text-sm font-semibold">
+              {label}
             </span>
-            <span className="block text-xs opacity-80">
-              {t('reservations.timeFinishedExpand')}
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-semibold truncate">
+                {extra > 0
+                  ? t('reservations.timeFinishedMinimizedMore', {
+                      label,
+                      count: extra,
+                    })
+                  : t('reservations.timeFinishedMinimized', { label })}
+              </span>
+              <span className="block text-xs opacity-80">
+                {t('reservations.timeFinishedExpand')}
+              </span>
             </span>
+            <IconChevronUp className="h-5 w-5 shrink-0 opacity-80" />
           </span>
-          <IconChevronUp className="h-5 w-5 shrink-0 opacity-80" />
         </button>
       </div>
     );
   }
 
   return (
-    <div
-      className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-black/70 sm:p-4"
-      onClick={() => {
+    <Sheet
+      open
+      title={t('reservations.timeFinishedTitle', { label })}
+      onClose={() => {
         if (busy == null) setMinimized(true);
       }}
     >
-      <div
-        className="w-full sm:max-w-md bg-gray-800 border border-gray-700 sm:rounded-lg rounded-t-2xl shadow-2xl"
-        style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
-        onClick={(e) => e.stopPropagation()}
-        role="dialog"
-        aria-modal="true"
-        aria-expanded
-      >
-        <div className="p-4 pb-3 border-b border-gray-700">
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <div className="text-xs uppercase tracking-wide opacity-70">
-                {reservation.area}
-                {queueCount > 1
-                  ? ` · ${t('reservations.timeFinishedQueue', {
-                      current: 1,
-                      total: queueCount,
-                    })}`
-                  : ''}
-              </div>
-              <div className="text-lg font-semibold mt-0.5">
-                {t('reservations.timeFinishedTitle', { label })}
-              </div>
-            </div>
-            <button
-              type="button"
-              className="shrink-0 -mr-1 -mt-1 rounded-lg p-2 text-gray-300 hover:bg-gray-700 hover:text-white"
-              onClick={() => setMinimized(true)}
-              aria-label={t('reservations.timeFinishedMinimize')}
-              title={t('reservations.timeFinishedMinimizeTitle')}
-            >
-              <IconChevronDown className="h-5 w-5" />
-            </button>
-          </div>
-          <div className="text-sm opacity-80 mt-1">
-            {t('reservations.timeFinishedBody', {
-              name: reservation.customerName,
-              party: reservation.partySize,
-              time: formatReservationClock(
-                reservation.seatedAt || reservation.startsAt,
-              ),
-            })}
-          </div>
-        </div>
-        {error && (
-          <div className="px-4 pt-3 text-sm text-rose-300">{error}</div>
-        )}
-        <div className="p-4 flex flex-col sm:flex-row gap-2">
-          <button
-            type="button"
-            disabled={busy != null}
-            className="flex-1 px-3 py-3 rounded bg-blue-600 hover:bg-blue-500 text-sm font-medium disabled:opacity-60"
-            onClick={() => void extendStay()}
-          >
-            {busy === 'extend'
-              ? t('common.saving')
-              : t('reservations.extendTime', { duration: extendLabel })}
-          </button>
-          <button
-            type="button"
-            disabled={busy != null}
-            className="flex-1 px-3 py-3 rounded bg-zinc-600 hover:bg-zinc-500 text-sm font-medium disabled:opacity-60"
-            onClick={() => void freeTable()}
-          >
-            {busy === 'free' ? t('common.saving') : t('reservations.freeTable')}
-          </button>
-        </div>
+      <div className="text-xs uppercase tracking-wide text-[color:var(--pos-fg-muted)]">
+        {reservation.area}
+        {queueCount > 1
+          ? ` · ${t('reservations.timeFinishedQueue', {
+              current: 1,
+              total: queueCount,
+            })}`
+          : ''}
       </div>
-    </div>
+      <p className="mt-2 text-sm text-[color:var(--pos-fg-muted)]">
+        {t('reservations.timeFinishedBody', {
+          name: reservation.customerName,
+          party: reservation.partySize,
+          time: formatReservationClock(
+            reservation.seatedAt || reservation.startsAt,
+          ),
+        })}
+      </p>
+      {error ? <div className="mt-3 text-sm text-danger">{error}</div> : null}
+      <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+        <Button
+          variant="primary"
+          className="flex-1"
+          disabled={busy != null}
+          onClick={() => void extendStay()}
+        >
+          {busy === 'extend'
+            ? t('common.saving')
+            : t('reservations.extendTime', { duration: extendLabel })}
+        </Button>
+        <Button
+          className="flex-1"
+          disabled={busy != null}
+          onClick={() => void freeTable()}
+        >
+          {busy === 'free' ? t('common.saving') : t('reservations.freeTable')}
+        </Button>
+      </div>
+    </Sheet>
   );
 }

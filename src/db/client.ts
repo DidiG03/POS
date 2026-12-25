@@ -1,10 +1,10 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import path from 'node:path';
 import pkg from '@prisma/client';
-import { PrismaLibSQL } from '@prisma/adapter-libsql';
 import { AsyncMutex } from '@shared/asyncMutex';
 import {
   SQLITE_BUSY_TIMEOUT_MS,
+  SQLITE_ENCRYPTED_BUSY_TIMEOUT_MS,
   SQLITE_RETRY_DELAYS_MS,
   isPrismaEngineNotConnected,
   isRetryableSqliteRead,
@@ -13,6 +13,7 @@ import {
   withSqliteTransactionOptions,
 } from './sqliteBusy';
 import { sqliteConnectionUrl, sqliteFileUrl } from './sqliteUrl';
+import { EncryptedLedger } from './encryptedLedger';
 import { normalizeDatetimeStorage, type SqlRunner } from './datetimeText';
 import { isSqliteWriteOperation } from './sqliteWrite';
 
@@ -43,8 +44,8 @@ const PRAGMAS = [
 
 /** Encrypted libsql: mmap + a 20-connection pool caused SQLITE 522 (disk I/O). */
 const ENCRYPTED_PRAGMAS = [
+  `PRAGMA busy_timeout=${SQLITE_ENCRYPTED_BUSY_TIMEOUT_MS};`,
   'PRAGMA journal_mode=WAL;',
-  `PRAGMA busy_timeout=${SQLITE_BUSY_TIMEOUT_MS};`,
   'PRAGMA synchronous=FULL;',
   'PRAGMA foreign_keys=ON;',
   'PRAGMA temp_store=MEMORY;',
@@ -66,19 +67,19 @@ function isVaultLockEnabled(): boolean {
   return String(process.env.POS_VAULT_LOCK || '').trim() === '1';
 }
 
-function createPlainClient(url: string) {
+function createPlainClient(url: string, connections?: number) {
   return new PrismaClient({
-    datasources: { db: { url: sqliteConnectionUrl(url) } },
+    datasources: {
+      db: { url: sqliteConnectionUrl(url, undefined, connections) },
+    },
   });
 }
 
 function createEncryptedClient(file: string, encryptionKey: string) {
-  const adapter = new PrismaLibSQL({
-    url: sqliteFileUrl(file),
-    encryptionKey,
-    concurrency: 1,
-    timeout: SQLITE_BUSY_TIMEOUT_MS,
-  } as any);
+  const adapter = new EncryptedLedger(
+    { url: sqliteFileUrl(file), encryptionKey },
+    ENCRYPTED_PRAGMAS,
+  );
   return new PrismaClient({ adapter });
 }
 
@@ -150,13 +151,9 @@ async function applyPragmas(): Promise<void> {
   const client = raw;
   if (!client) return;
   await withSqliteRetry(async () => {
-    for (const sql of openMode === 'encrypted' ? ENCRYPTED_PRAGMAS : PRAGMAS) {
-      try {
-        await client.$queryRawUnsafe(sql);
-      } catch (e) {
-        if (openMode !== 'encrypted') throw e;
-        console.warn('[sqlite] pragma skipped on encrypted ledger:', sql, e);
-      }
+    // The encrypted ledger sets up its own connection.
+    if (openMode !== 'encrypted') {
+      for (const sql of PRAGMAS) await client.$queryRawUnsafe(sql);
     }
     try {
       await client.$queryRawUnsafe('PRAGMA optimize;');
@@ -228,6 +225,36 @@ async function runPrismaOp(
       withSqliteRetry(run, SQLITE_RETRY_DELAYS_MS, isRetryableSqliteWrite),
     ),
   );
+}
+
+/**
+ * Run `fn` while nothing is written to the ledger; reads go on. For copying
+ * its file: a write in the middle would leave the copy half old, half new.
+ */
+export function withWritesPaused<T>(fn: () => Promise<T>): Promise<T> {
+  if ((writeDepth.getStore() ?? 0) > 0) return fn();
+  return writeMutex.runExclusive(() => writeDepth.run(1, fn));
+}
+
+/**
+ * Run `work` with a client that keeps to one connection, while nothing else
+ * writes. What it sets before a transaction then still holds inside it.
+ *
+ * The encrypted ledger never has a second connection. A plain one has a
+ * pool, so `work` gets a client of its own.
+ */
+export function withSingleConnection<T>(
+  work: (client: any) => Promise<T>,
+): Promise<T> {
+  return withWritesPaused(async () => {
+    if (openMode === 'encrypted') return work(prisma);
+    const client = createPlainClient(process.env.DATABASE_URL || '', 1);
+    try {
+      return await work(client);
+    } finally {
+      await client.$disconnect();
+    }
+  });
 }
 
 function gateTransactions<T extends { $transaction: (...args: any[]) => any }>(

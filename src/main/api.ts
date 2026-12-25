@@ -12,11 +12,12 @@ import {
   issueManagerApprovalToken,
 } from './services/lanSessionToken';
 import {
+  closeEventStreams,
   eventStreamsToClose,
+  MAX_SIGN_IN_STREAMS_PER_ADDRESS,
   tokenAllowedInQuery,
   isJsonContentType,
   isWriteMethod,
-  parseOptionalIsoDate,
   webAppServedTo,
 } from './services/lanRequestGuards';
 import bcrypt from 'bcryptjs';
@@ -61,7 +62,6 @@ import { revokeSessionsForUser } from './services/ipcSession';
 import { resolveLanTokenSubject } from './services/lanAuth';
 import { coreServices } from './services/core';
 import { checkManagerPinFromLan } from './services/managerPinLan';
-import { classifyPrinterError } from './print';
 import {
   approvalScope,
   claimApprovalUse,
@@ -72,10 +72,10 @@ import { applyOpenAtLogin, isOpenAtLoginEnabled } from './services/hostRuntime';
 import {
   dispatchTicket,
   fireDispatchTicket,
-  isTransientPrintError,
   paymentPrintWaitsForPrinters,
   pickActiveReceiptProfile,
   testPrintWithProfile,
+  type DispatchResult,
 } from './services/printDispatcher';
 import {
   fiscalizePaymentOnce,
@@ -114,7 +114,6 @@ import {
   broadcastLayoutChanged,
   broadcastSettingsChanged,
   broadcastUsersChanged,
-  broadcastPrinterEvent,
   broadcastNotificationsChanged,
   ensureSseKeepAlive,
   sseCatchupIfMissed,
@@ -207,7 +206,10 @@ import {
   auditFiscalToggle,
   fiscalEnabledOf,
 } from './services/fiscalToggleAudit';
-import { waiterFiscalHold, manageWaiterFiscal } from './services/waiterFiscal';
+import {
+  fiscalSettingsForUser,
+  manageWaiterFiscal,
+} from './services/waiterFiscal';
 import {
   TILL_ONLY,
   TILL_ONLY_MESSAGE,
@@ -231,6 +233,8 @@ import { relaunchTillSoon } from './services/vault/relaunch';
 import {
   createMenuItemFromInput,
   listMenuCategoriesForClient,
+  removeMenuCategory,
+  removeMenuItem,
   updateMenuItemFromInput,
 } from './services/menuAdmin';
 import {
@@ -265,6 +269,7 @@ import {
   eraseTicketsConfirmMatches,
 } from './services/eraseTickets';
 import { isThisMachineAddress } from '@shared/localPosHost';
+import { localAddresses } from './services/localAddresses';
 import os from 'node:os';
 import {
   checkHostAndClients,
@@ -322,13 +327,13 @@ import {
   persistReceiptAudit,
 } from './services/salesLedger';
 import {
-  buildSalesTrendBuckets,
   fetchPaidSales,
   fetchServedSales,
-  fillTrendPoints,
   getAdminReview,
   sumPaidRevenue,
   topSellingFromSales,
+  venueSalesTrend,
+  waiterSalesTrend,
 } from './services/paidAnalytics';
 import { app } from 'electron';
 import { isVatEnabledFromSettings } from '@shared/vatFromFiscal';
@@ -351,6 +356,7 @@ import {
   getCurrentSessionOwnerId,
   type CurrentSitting,
 } from './services/tableSession';
+import { voidIsApproved } from './services/voidApproval';
 import { voidBlockedByOtherOwner } from './services/voidOwnership';
 import {
   createTicketRequest,
@@ -365,6 +371,7 @@ import {
   finalizeShiftAfterClockOut,
   printMyDaySummary,
 } from './services/shiftSummary';
+import { listAdminShifts, shiftListFilter } from './services/shiftList';
 import {
   listMyActiveTickets,
   listMyPaidTickets,
@@ -414,6 +421,7 @@ type CorsPolicy = {
   allowOrigin: (
     origin: string | undefined,
     hostHeader: string | undefined,
+    pathname: string,
   ) => string | null;
 };
 
@@ -550,6 +558,13 @@ const MAX_JSON_BYTES = 1024 * 1024;
 
 /** How long a phone's kitchen-slip print waits for the printers' answer. */
 const LAN_STATION_PRINT_ANSWER_MS = 2_500;
+
+/**
+ * Phones ask something every 10 to 30 seconds. Node drops a connection that
+ * is quiet for 5, so nearly every tap first had to set up a new one: three
+ * trips over the Wi-Fi before the request itself.
+ */
+const KEEP_ALIVE_MS = 65_000;
 
 /** Past this, an oversized upload is cut off instead of drained. */
 const MAX_DRAIN_BYTES = 64 * 1024 * 1024;
@@ -771,24 +786,10 @@ async function failLanLogin(
   await new Promise((resolve) => setTimeout(resolve, outcome.delayMs));
 }
 
-function hostInterfaceAddresses(): string[] {
-  const out: string[] = [];
-  try {
-    for (const list of Object.values(os.networkInterfaces())) {
-      for (const ni of list || []) {
-        if (ni?.address) out.push(ni.address);
-      }
-    }
-  } catch {
-    // ignore
-  }
-  return out;
-}
-
 function isLoopback(remoteAddress: string | undefined) {
   // Same-machine Admin often hits http://192.168.x.x:3333, which is not
   // 127.0.0.1 — still this till, so pairing must not apply.
-  return isThisMachineAddress(remoteAddress, hostInterfaceAddresses());
+  return isThisMachineAddress(remoteAddress, localAddresses());
 }
 
 /**
@@ -823,8 +824,8 @@ function createCorsPolicy(): CorsPolicy {
     .map((s) => s.trim())
     .filter(Boolean);
   return {
-    allowOrigin(origin: string | undefined, hostHeader: string | undefined) {
-      return allowLanCorsOrigin(origin, hostHeader, extra);
+    allowOrigin(origin, hostHeader, pathname) {
+      return allowLanCorsOrigin(origin, hostHeader, extra, pathname);
     },
   };
 }
@@ -1013,32 +1014,34 @@ async function isPairedDevice(
   return verifyDeviceToken(secret, token, code, ['lan_device', 'kds_device']);
 }
 
+/** True when `token` is a live approval by the admin it is claimed for. */
+async function phoneApprovalValid(
+  secret: string,
+  approvedByAdminId: unknown,
+  approvedByAdminToken: unknown,
+): Promise<boolean> {
+  const adminId = Number(approvedByAdminId || 0);
+  const token = String(approvedByAdminToken || '').trim();
+  if (!adminId || !token) return false;
+  const approved = await verifyApprovalToken(secret, token);
+  return (
+    approved?.userId === adminId &&
+    String(approved.role || '').toUpperCase() === 'ADMIN'
+  );
+}
+
 /**
  * A waiter may void only the table they opened. An admin, or a verified
  * manager approval, may void anyone's table. Same rule as the till.
  */
 async function phoneVoidBlockedByOwnership(opts: {
-  secret: string;
-  auth: AuthContext;
+  actorIsAdmin: boolean;
+  approvalLifts: boolean;
   userId: number;
   area: string;
   tableLabel: string;
-  approvedByAdminId: unknown;
-  approvedByAdminToken: unknown;
 }): Promise<boolean> {
-  const actorIsAdmin = opts.auth?.role === 'ADMIN';
-  let approvalLifts = false;
-  const aid =
-    opts.approvedByAdminId != null ? Number(opts.approvedByAdminId) : 0;
-  const tok = String(opts.approvedByAdminToken || '').trim();
-  if (!actorIsAdmin && aid && tok) {
-    const approved = await verifyApprovalToken(opts.secret, tok);
-    approvalLifts = Boolean(
-      approved &&
-        approved.userId === aid &&
-        String(approved.role || '').toUpperCase() === 'ADMIN',
-    );
-  }
+  const { actorIsAdmin, approvalLifts } = opts;
   const ownerId =
     actorIsAdmin || approvalLifts
       ? null
@@ -1181,6 +1184,7 @@ export async function startApiServer(httpPort = 3333, httpsPort = 3443) {
       corsOrigin = cors.allowOrigin(
         origin,
         typeof req.headers.host === 'string' ? req.headers.host : undefined,
+        pathname,
       );
 
       // Before anything else, the preflight included: a page that reached
@@ -1510,18 +1514,10 @@ export async function startApiServer(httpPort = 3333, httpsPort = 3443) {
         // A stream per reconnect with no limit let one device (or a leaked
         // token) pile up open sockets on the till. Close the oldest streams
         // of this user on this address instead.
-        for (const stale of eventStreamsToClose(
+        closeEventStreams(
           clients,
-          auth.userId,
-          streamIp,
-        )) {
-          clients.delete(stale);
-          try {
-            stale.res.end();
-          } catch {
-            // already closed
-          }
-        }
+          eventStreamsToClose(clients, auth.userId, streamIp),
+        );
         clients.add(client);
         ensureSseKeepAlive();
         req.on('close', () => clients.delete(client));
@@ -1567,11 +1563,21 @@ export async function startApiServer(httpPort = 3333, httpsPort = 3443) {
         res.setHeader('Connection', 'keep-alive');
         res.writeHead(200);
         res.write('retry: 2000\n\n');
-        const client = { res } as any;
+        const streamIp = String((req.socket as any)?.remoteAddress || '');
+        const client = { res, userId: null, remoteIp: streamIp } as any;
         (globalThis as any).__SSE_LOGIN_CLIENTS__ =
           (globalThis as any).__SSE_LOGIN_CLIENTS__ || new Set();
         const loginClients: Set<any> = (globalThis as any)
           .__SSE_LOGIN_CLIENTS__;
+        closeEventStreams(
+          loginClients,
+          eventStreamsToClose(
+            loginClients,
+            null,
+            streamIp,
+            MAX_SIGN_IN_STREAMS_PER_ADDRESS,
+          ),
+        );
         loginClients.add(client);
         ensureSseKeepAlive();
         req.on('close', () => loginClients.delete(client));
@@ -2265,15 +2271,7 @@ export async function startApiServer(httpPort = 3333, httpsPort = 3443) {
       if (req.method === 'POST' && pathname === '/menu/delete-category') {
         const id = Number((await parseJson(req))?.id || 0);
         if (!id) return send(res, 400, { error: 'invalid id' }, corsOrigin);
-        await prisma.category
-          .update({ where: { id }, data: { active: false } as any })
-          .catch(() => null);
-        await prisma.menuItem
-          .updateMany({
-            where: { categoryId: id },
-            data: { active: false } as any,
-          })
-          .catch(() => null);
+        await removeMenuCategory(id);
         return send(res, 200, true, corsOrigin);
       }
       if (req.method === 'POST' && pathname === '/menu/create-item') {
@@ -2311,9 +2309,7 @@ export async function startApiServer(httpPort = 3333, httpsPort = 3443) {
       if (req.method === 'POST' && pathname === '/menu/delete-item') {
         const id = Number((await parseJson(req))?.id || 0);
         if (!id) return send(res, 400, { error: 'invalid id' }, corsOrigin);
-        await prisma.menuItem
-          .update({ where: { id }, data: { active: false } as any })
-          .catch(() => null);
+        await removeMenuItem(id);
         return send(res, 200, true, corsOrigin);
       }
 
@@ -2904,7 +2900,10 @@ export async function startApiServer(httpPort = 3333, httpsPort = 3443) {
         return send(
           res,
           200,
-          await restoreDbBackup(String(body?.name || '')),
+          await restoreDbBackup(
+            String(body?.name || ''),
+            String(body?.recoveryKey || ''),
+          ),
           corsOrigin,
         );
       }
@@ -3124,7 +3123,7 @@ export async function startApiServer(httpPort = 3333, httpsPort = 3443) {
         }
         if (bill.kind === 'print') {
           requested.items = bill.items;
-          requested.meta = { ...(requested.meta || {}), kind: 'TICKET' };
+          requested.meta = bill.meta;
           await recordBillEvent({
             kind: 'BILL_PRINTED',
             area: requested.area,
@@ -3329,9 +3328,8 @@ export async function startApiServer(httpPort = 3333, httpsPort = 3443) {
             // Same guard as the till: an invoice left by an interrupted
             // attempt for this sitting must not get a sibling.
             // Fiskalizimi can be switched off for one waiter: the sale is
-            // then held as not yet fiscalised (`waiterFiscal.ts`).
-            const fiscalSettings = settings;
-            const waiterHold = await waiterFiscalHold(
+            // then recorded only, easyPos not involved (`waiterFiscal.ts`).
+            const fiscalSettings = await fiscalSettingsForUser(
               settings,
               Number(auth?.userId || 0) ||
                 Number(payload?.meta?.userId || 0) ||
@@ -3363,10 +3361,7 @@ export async function startApiServer(httpPort = 3333, httpsPort = 3443) {
               {
                 idempotencyKey: printIdempotencyKey || undefined,
                 adoptDocId: sitting.adoptDocId,
-                holdReason: sitting.holdReason ?? waiterHold,
-                ...(!sitting.holdReason && waiterHold
-                  ? { holdKind: 'fiscal-off' as const }
-                  : {}),
+                holdReason: sitting.holdReason,
               },
             );
             // 'needs-review': the invoice waits for a person, but the sale
@@ -3504,7 +3499,7 @@ export async function startApiServer(httpPort = 3333, httpsPort = 3443) {
                 send(
                   res,
                   200,
-                  paymentPrintAccepted(true, closeTable, fiscalPending),
+                  paymentPrintAccepted({ ok: true }, closeTable, fiscalPending),
                   corsOrigin,
                 ),
               );
@@ -3518,7 +3513,7 @@ export async function startApiServer(httpPort = 3333, httpsPort = 3443) {
               return send(
                 res,
                 200,
-                paymentPrintAccepted(r.ok, closeTable, fiscalPending),
+                paymentPrintAccepted(r, closeTable, fiscalPending),
                 corsOrigin,
               );
             });
@@ -3535,7 +3530,7 @@ export async function startApiServer(httpPort = 3333, httpsPort = 3443) {
           // The same order posted again prints as a copy (`slipRepeat.ts`).
           await markRepeatedKitchenSlip(fiscalPayload);
           await persistLanAudit('SENT');
-          const printed = await new Promise<boolean | null>((resolve) => {
+          const result = await new Promise<DispatchResult | null>((resolve) => {
             const budget = setTimeout(
               () => resolve(null),
               LAN_STATION_PRINT_ANSWER_MS,
@@ -3544,36 +3539,23 @@ export async function startApiServer(httpPort = 3333, httpsPort = 3443) {
               fiscalPayload,
               settings as any,
               dispatchOpts,
-              (result) => {
+              (done) => {
                 clearTimeout(budget);
-                // A transient failure went to the retry queue, which already
-                // told everyone (`printJobNotify.ts`); anything else is
-                // reported here.
-                if (!result.ok && !isTransientPrintError(result.firstError)) {
-                  const c = classifyPrinterError(result.firstError);
-                  broadcastPrinterEvent({
-                    level: 'error',
-                    kind: c.kind,
-                    message: c.userMessage,
-                    detail: result.firstError ?? null,
-                    at: Date.now(),
-                    context: {
-                      area: requested.area,
-                      tableLabel: requested.tableLabel,
-                      failures: result.failures,
-                    },
-                  });
-                }
-                resolve(result.ok);
+                resolve(done);
               },
             );
           });
           return send(
             res,
             200,
-            printed === null
+            result === null
               ? { ok: true, printPending: true }
-              : { ok: true, printed },
+              : {
+                  ok: true,
+                  printed: result.ok,
+                  // `queued`: it prints by itself once the printer is back.
+                  queued: !result.ok && result.willRetry === true,
+                },
             corsOrigin,
           );
         };
@@ -3624,70 +3606,32 @@ export async function startApiServer(httpPort = 3333, httpsPort = 3443) {
           );
         if (auth && Number(userId) !== auth.userId && auth.role !== 'ADMIN')
           return send(res, 403, { error: 'forbidden' }, corsOrigin);
-        // Enforce admin approval for voids if enabled.
-        try {
-          const settings: any = await coreServices
-            .readSettings()
-            .catch(() => null);
-          const requireApproval =
-            settings?.security?.approvals?.requireManagerPinForVoid !== false;
-          if (requireApproval && (!auth || auth.role !== 'ADMIN')) {
-            const aid =
-              approvedByAdminId != null ? Number(approvedByAdminId) : 0;
-            if (!aid)
-              return send(
-                res,
-                403,
-                { error: 'admin_approval_required' },
-                corsOrigin,
-              );
-            const tok = String(approvedByAdminToken || '').trim();
-            const approved = tok
-              ? await verifyApprovalToken(secret, tok)
-              : null;
-            if (
-              !approved ||
-              approved.userId !== aid ||
-              String((approved as any).role || '').toUpperCase() !== 'ADMIN'
-            )
-              return send(
-                res,
-                403,
-                { error: 'admin_approval_required' },
-                corsOrigin,
-              );
-            const approver = await prisma.user
-              .findUnique({ where: { id: aid } })
-              .catch(() => null);
-            const ok =
-              approver &&
-              (approver as any).active !== false &&
-              String((approver as any).role || '').toUpperCase() === 'ADMIN';
-            if (!ok)
-              return send(
-                res,
-                403,
-                { error: 'admin_approval_required' },
-                corsOrigin,
-              );
-          }
-        } catch {
+        const actorIsAdmin = auth?.role === 'ADMIN';
+        const approvalLifts = await phoneApprovalValid(
+          secret,
+          approvedByAdminId,
+          approvedByAdminToken,
+        );
+        if (
+          !(await voidIsApproved({
+            actorIsAdmin,
+            approvedByAdminId,
+            approvalValid: approvalLifts,
+          }))
+        )
           return send(
             res,
             403,
             { error: 'admin_approval_required' },
             corsOrigin,
           );
-        }
         if (
           await phoneVoidBlockedByOwnership({
-            secret,
-            auth,
+            actorIsAdmin,
+            approvalLifts,
             userId: Number(userId),
             area: String(area),
             tableLabel: String(tableLabel),
-            approvedByAdminId,
-            approvedByAdminToken,
           })
         ) {
           return send(
@@ -3893,70 +3837,32 @@ export async function startApiServer(httpPort = 3333, httpsPort = 3443) {
           return send(res, 400, 'invalid', corsOrigin);
         if (auth && Number(userId) !== auth.userId && auth.role !== 'ADMIN')
           return send(res, 403, { error: 'forbidden' }, corsOrigin);
-        // Enforce admin approval for voids if enabled.
-        try {
-          const settings: any = await coreServices
-            .readSettings()
-            .catch(() => null);
-          const requireApproval =
-            settings?.security?.approvals?.requireManagerPinForVoid !== false;
-          if (requireApproval && (!auth || auth.role !== 'ADMIN')) {
-            const aid =
-              approvedByAdminId != null ? Number(approvedByAdminId) : 0;
-            if (!aid)
-              return send(
-                res,
-                403,
-                { error: 'admin_approval_required' },
-                corsOrigin,
-              );
-            const tok = String(approvedByAdminToken || '').trim();
-            const approved = tok
-              ? await verifyApprovalToken(secret, tok)
-              : null;
-            if (
-              !approved ||
-              approved.userId !== aid ||
-              String((approved as any).role || '').toUpperCase() !== 'ADMIN'
-            )
-              return send(
-                res,
-                403,
-                { error: 'admin_approval_required' },
-                corsOrigin,
-              );
-            const approver = await prisma.user
-              .findUnique({ where: { id: aid } })
-              .catch(() => null);
-            const ok =
-              approver &&
-              (approver as any).active !== false &&
-              String((approver as any).role || '').toUpperCase() === 'ADMIN';
-            if (!ok)
-              return send(
-                res,
-                403,
-                { error: 'admin_approval_required' },
-                corsOrigin,
-              );
-          }
-        } catch {
+        const actorIsAdmin = auth?.role === 'ADMIN';
+        const approvalLifts = await phoneApprovalValid(
+          secret,
+          approvedByAdminId,
+          approvedByAdminToken,
+        );
+        if (
+          !(await voidIsApproved({
+            actorIsAdmin,
+            approvedByAdminId,
+            approvalValid: approvalLifts,
+          }))
+        )
           return send(
             res,
             403,
             { error: 'admin_approval_required' },
             corsOrigin,
           );
-        }
         if (
           await phoneVoidBlockedByOwnership({
-            secret,
-            auth,
+            actorIsAdmin,
+            approvalLifts,
             userId: Number(userId),
             area: String(area),
             tableLabel: String(tableLabel),
-            approvedByAdminId,
-            approvedByAdminToken,
           })
         ) {
           return send(
@@ -4504,7 +4410,7 @@ export async function startApiServer(httpPort = 3333, httpsPort = 3443) {
         if (!userId) return send(res, 400, 'invalid', corsOrigin);
         if (auth && Number(userId) !== auth.userId && auth.role !== 'ADMIN')
           return send(res, 403, { error: 'forbidden' }, corsOrigin);
-        return withShiftLock(Number(userId), async () => {
+        return await withShiftLock(Number(userId), async () => {
           const already = await prisma.dayShift.findFirst({
             where: { closedAt: null, openedById: Number(userId) },
           });
@@ -4573,7 +4479,7 @@ export async function startApiServer(httpPort = 3333, httpsPort = 3443) {
         if (!userId) return send(res, 400, 'invalid', corsOrigin);
         if (auth && Number(userId) !== auth.userId && auth.role !== 'ADMIN')
           return send(res, 403, { error: 'forbidden' }, corsOrigin);
-        return withShiftLock(Number(userId), async () => {
+        return await withShiftLock(Number(userId), async () => {
           const open = await prisma.dayShift.findFirst({
             where: { closedAt: null, openedById: Number(userId) },
           });
@@ -4993,65 +4899,22 @@ export async function startApiServer(httpPort = 3333, httpsPort = 3443) {
         return send(res, 200, rows, corsOrigin);
       }
       if (req.method === 'GET' && pathname === '/admin/sales-trends') {
-        const range = (parsed.query.range as string) || 'daily';
-        const trendRange =
-          range === 'weekly' || range === 'monthly' ? range : 'daily';
-        const buckets = buildSalesTrendBuckets(trendRange);
-        const sales = await fetchPaidSales({
-          from: buckets[0].from,
-          to: buckets[buckets.length - 1].to,
-        });
-        return send(
-          res,
-          200,
-          { range: trendRange, points: fillTrendPoints(sales, buckets) },
-          corsOrigin,
-        );
+        const trend = await venueSalesTrend(parsed.query.range);
+        return send(res, 200, trend, corsOrigin);
       }
       if (req.method === 'GET' && pathname === '/admin/users') {
         const users = await prisma.user.findMany({ orderBy: { id: 'asc' } });
         return send(res, 200, users.map(lanStaffDto), corsOrigin);
       }
       if (req.method === 'GET' && pathname === '/admin/shifts') {
-        const where: any = {};
-        const start = parseOptionalIsoDate(parsed.query.startIso, 'startIso');
-        const end = parseOptionalIsoDate(parsed.query.endIso, 'endIso');
-        if (!start.ok || !end.ok) {
-          const error = !start.ok ? start.error : !end.ok ? end.error : '';
-          return send(res, 400, { error }, corsOrigin);
+        const filter = shiftListFilter({
+          ...parsed.query,
+          openOnly: parsed.query.open,
+        });
+        if (!filter.ok) {
+          return send(res, 400, { error: filter.error }, corsOrigin);
         }
-        if (start.date || end.date) {
-          where.openedAt = {};
-          if (start.date) where.openedAt.gte = start.date;
-          if (end.date) where.openedAt.lte = end.date;
-        }
-        const rows = await prisma.dayShift
-          .findMany({
-            where,
-            orderBy: { openedAt: 'desc' },
-            include: { openedBy: true, closedBy: true },
-          } as any)
-          .catch(() => []);
-        return send(
-          res,
-          200,
-          rows.map((r: any) => {
-            const end = r.closedAt ? new Date(r.closedAt) : new Date();
-            const start = new Date(r.openedAt);
-            const durationMs = Math.max(0, end.getTime() - start.getTime());
-            const durationHours = Math.round((durationMs / 36e5) * 100) / 100;
-            return {
-              id: r.id,
-              userId: r.openedById,
-              userName: r.openedBy?.displayName ?? `#${r.openedById}`,
-              openedAt: r.openedAt.toISOString(),
-              closedAt: r.closedAt ? new Date(r.closedAt).toISOString() : null,
-              durationHours,
-              isOpen: !r.closedAt,
-            };
-          }),
-          corsOrigin,
-        );
+        return send(res, 200, await listAdminShifts(filter.where), corsOrigin);
       }
       // Admin app (LAN): void or correct a settled sale. Same rule as the
       // till's `admin:correctSale`: an ADMIN session for the screen, plus a
@@ -5562,21 +5425,8 @@ export async function startApiServer(httpPort = 3333, httpsPort = 3443) {
       }
 
       if (req.method === 'GET' && pathname === '/reports/my/sales-trends') {
-        const range = (parsed.query.range as string) || 'daily';
-        const trendRange =
-          range === 'weekly' || range === 'monthly' ? range : 'daily';
-        const buckets = buildSalesTrendBuckets(trendRange);
-        const sales = await fetchServedSales({
-          from: buckets[0].from,
-          to: buckets[buckets.length - 1].to,
-          userId: auth!.userId,
-        });
-        return send(
-          res,
-          200,
-          { range: trendRange, points: fillTrendPoints(sales, buckets) },
-          corsOrigin,
-        );
+        const trend = await waiterSalesTrend(parsed.query.range, auth!.userId);
+        return send(res, 200, trend, corsOrigin);
       }
 
       if (req.method === 'GET' && pathname === '/reports/my/active-tickets') {
@@ -5815,7 +5665,10 @@ export async function startApiServer(httpPort = 3333, httpsPort = 3443) {
     }
   };
 
-  const server = http.createServer(handler);
+  const server = http.createServer(
+    { keepAliveTimeout: KEEP_ALIVE_MS },
+    handler,
+  );
   server.on('error', (err: any) => {
     const code = String(err?.code || '');
     if (code === 'EADDRINUSE') {
@@ -5864,7 +5717,12 @@ export async function startApiServer(httpPort = 3333, httpsPort = 3443) {
       );
     }
     const serving = https.createServer(
-      { key: tls.key, cert: tls.cert, minVersion: 'TLSv1.2' },
+      {
+        key: tls.key,
+        cert: tls.cert,
+        minVersion: 'TLSv1.2',
+        keepAliveTimeout: KEEP_ALIVE_MS,
+      },
       handler,
     );
     httpsServer = serving;

@@ -34,6 +34,7 @@ import {
 } from '@shared/menuCsv';
 import { staffPinError, normalizePin } from '@shared/staffPin';
 import { importMenuCsvRows } from '../../utils/menuCsvImport';
+import { errorMessage } from '../../utils/errorMessage';
 
 type Api = any;
 const api = (): Api => (window as any).api;
@@ -45,7 +46,7 @@ async function saveProgress(p: SetupWizardProgress): Promise<void> {
 function Err({ text }: { text?: string }) {
   if (!text) return null;
   return (
-    <div role="alert" className="mt-1 text-[12px] text-red-300">
+    <div role="alert" className="mt-1 text-xs text-danger">
       {text}
     </div>
   );
@@ -75,7 +76,7 @@ export default function SetupWizardPage() {
       try {
         await saveProgress(next);
       } catch (e: any) {
-        toast.error(e?.message || t('setup.saveFailed'));
+        toast.error(errorMessage(e, t('setup.saveFailed')));
       }
       await reload();
       if (step === 'finish') navigate('/admin');
@@ -102,7 +103,7 @@ export default function SetupWizardPage() {
   return (
     <div className="mx-auto max-w-3xl p-4 sm:p-6" data-testid="setup-wizard">
       <h1 className="text-xl font-semibold">{t('setup.title')}</h1>
-      <p className="mt-1 text-[13px] text-gray-400">{t('setup.intro')}</p>
+      <p className="mt-1 text-ui text-gray-400">{t('setup.intro')}</p>
       <ol className="mt-4 flex flex-wrap gap-1.5" aria-label={t('setup.steps')}>
         {SETUP_STEPS.map((s, i) => {
           const state = progress.steps[s];
@@ -112,9 +113,9 @@ export default function SetupWizardPage() {
                 type="button"
                 onClick={() => void jump(s)}
                 aria-current={s === step ? 'step' : undefined}
-                className={`rounded-full border px-3 py-1 text-[12px] ${
+                className={`rounded-full border px-3 py-1 text-xs ${
                   s === step
-                    ? 'border-sky-400 bg-sky-500/15 text-sky-100'
+                    ? 'border-info bg-info-soft text-info-on'
                     : 'border-white/10 text-gray-300'
                 }`}
               >
@@ -220,14 +221,14 @@ function BusinessStep({ settings, onDone }: StepProps) {
       });
       await onDone();
     } catch (err: any) {
-      setErrors({ form: err?.message || t('setup.saveFailed') });
+      setErrors({ form: errorMessage(err, t('setup.saveFailed')) });
     } finally {
       setBusy(false);
     }
   };
   return (
     <div className="space-y-3">
-      <h2 className="text-[15px] font-semibold">{t('setup.step.business')}</h2>
+      <h2 className="text-md font-semibold">{t('setup.step.business')}</h2>
       <Field label={t('setup.business.name')}>
         <Input
           value={name}
@@ -311,10 +312,8 @@ function FiscalStep({ settings, onDone }: StepProps) {
   if (country !== 'AL') {
     return (
       <div className="space-y-3">
-        <h2 className="text-[15px] font-semibold">{t('setup.step.fiscal')}</h2>
-        <p className="text-[13px] text-gray-300">
-          {t('setup.fiscal.notNeeded')}
-        </p>
+        <h2 className="text-md font-semibold">{t('setup.step.fiscal')}</h2>
+        <p className="text-ui text-gray-300">{t('setup.fiscal.notNeeded')}</p>
         <Button onClick={() => void onDone()}>{t('setup.continue')}</Button>
       </div>
     );
@@ -357,8 +356,8 @@ function FiscalStep({ settings, onDone }: StepProps) {
   };
   return (
     <div className="space-y-3">
-      <h2 className="text-[15px] font-semibold">{t('setup.step.fiscal')}</h2>
-      <p className="text-[13px] text-gray-300">{t('setup.fiscal.demoOnly')}</p>
+      <h2 className="text-md font-semibold">{t('setup.step.fiscal')}</h2>
+      <p className="text-ui text-gray-300">{t('setup.fiscal.demoOnly')}</p>
       <Field label={t('setup.fiscal.address')}>
         <Input value={EASYPOS_DEMO_URL} readOnly />
       </Field>
@@ -399,7 +398,7 @@ function FiscalStep({ settings, onDone }: StepProps) {
       {tested ? (
         <div
           role="status"
-          className={`text-[13px] ${tested.ok ? 'text-emerald-300' : 'text-red-300'}`}
+          className={`text-ui ${tested.ok ? 'text-success' : 'text-danger'}`}
         >
           {tested.ok
             ? t('setup.fiscal.ok')
@@ -451,7 +450,7 @@ function PrintersStep({
       setFound(Array.isArray(rows) ? rows : []);
       if (!rows?.length) toast.info(t('setup.printers.noneFound'));
     } catch (e: any) {
-      toast.error(e?.message || t('setup.printers.scanFailed'));
+      toast.error(errorMessage(e, t('setup.printers.scanFailed')));
     } finally {
       setBusy(null);
     }
@@ -488,7 +487,7 @@ function PrintersStep({
       setIp('');
       await reload();
     } catch (err: any) {
-      setErrors({ form: err?.message || t('setup.saveFailed') });
+      setErrors({ form: errorMessage(err, t('setup.saveFailed')) });
     } finally {
       setBusy(null);
     }
@@ -511,21 +510,21 @@ function PrintersStep({
         );
       } else toast.error(r?.error || t('setup.printers.testFailed'));
     } catch (e: any) {
-      toast.error(e?.message || t('setup.printers.testFailed'));
+      toast.error(errorMessage(e, t('setup.printers.testFailed')));
     } finally {
       setBusy(null);
     }
   };
   return (
     <div className="space-y-3">
-      <h2 className="text-[15px] font-semibold">{t('setup.step.printers')}</h2>
+      <h2 className="text-md font-semibold">{t('setup.step.printers')}</h2>
       <div className="grid gap-2 sm:grid-cols-2">
         {STATIONS.map((s) => {
           const p = assigned(s);
           return (
             <div
               key={s}
-              className="flex items-center justify-between rounded-lg border border-white/10 px-3 py-2 text-[13px]"
+              className="flex items-center justify-between rounded-lg border border-white/10 px-3 py-2 text-ui"
             >
               <div>
                 <div className="font-medium">
@@ -552,9 +551,7 @@ function PrintersStep({
           );
         })}
       </div>
-      <h3 className="pt-2 text-[13px] font-semibold">
-        {t('setup.printers.add')}
-      </h3>
+      <h3 className="pt-2 text-ui font-semibold">{t('setup.printers.add')}</h3>
       <div className="flex flex-wrap items-end gap-2">
         <Button
           variant="secondary"
@@ -583,7 +580,7 @@ function PrintersStep({
         <Field label={t('setup.printers.name')}>
           <Input
             value={name}
-            placeholder="Kitchen"
+            placeholder={t('setup.printers.kitchen')}
             onChange={(e) => setName(e.target.value)}
           />
           <Err text={errors.name} />
@@ -605,7 +602,7 @@ function PrintersStep({
           <Err text={errors.port} />
         </Field>
       </div>
-      <div className="flex flex-wrap gap-3 text-[13px]">
+      <div className="flex flex-wrap gap-3 text-ui">
         {STATIONS.map((s) => (
           <label key={s} className="flex items-center gap-1.5">
             <input
@@ -708,9 +705,9 @@ function MenuStep({ onDone }: StepProps) {
   };
   return (
     <div className="space-y-3">
-      <h2 className="text-[15px] font-semibold">{t('setup.step.menu')}</h2>
+      <h2 className="text-md font-semibold">{t('setup.step.menu')}</h2>
       {count != null ? (
-        <div className="text-[13px] text-gray-400">
+        <div className="text-ui text-gray-400">
           {t('setup.menu.count', { count })}
         </div>
       ) : null}
@@ -738,7 +735,7 @@ function MenuStep({ onDone }: StepProps) {
         </label>
       </div>
       {fileName ? (
-        <div className="text-[13px]">
+        <div className="text-ui">
           {fileName}:{' '}
           {errors.length
             ? t('setup.menu.errors', { count: errors.length })
@@ -748,9 +745,9 @@ function MenuStep({ onDone }: StepProps) {
       {errors.length ? (
         <div
           role="alert"
-          className="max-h-56 overflow-auto rounded-lg border border-red-400/30"
+          className="max-h-56 overflow-auto rounded-lg border border-danger-line"
         >
-          <table className="w-full text-[12px]">
+          <table className="w-full text-xs">
             <thead>
               <tr className="text-left text-gray-400">
                 <th className="px-2 py-1">{t('setup.menu.line')}</th>
@@ -763,7 +760,7 @@ function MenuStep({ onDone }: StepProps) {
                 <tr key={i} className="border-t border-white/5">
                   <td className="px-2 py-1 tabular-nums">{er.line}</td>
                   <td className="px-2 py-1">{er.column || ''}</td>
-                  <td className="px-2 py-1 text-red-200">{er.message}</td>
+                  <td className="px-2 py-1 text-danger">{er.message}</td>
                 </tr>
               ))}
             </tbody>
@@ -778,14 +775,12 @@ function MenuStep({ onDone }: StepProps) {
         </Button>
       ) : null}
       {result ? (
-        <div role="status" className="text-[13px] text-emerald-300">
+        <div role="status" className="text-ui text-success">
           {result}
         </div>
       ) : null}
 
-      <h3 className="pt-2 text-[13px] font-semibold">
-        {t('setup.menu.manual')}
-      </h3>
+      <h3 className="pt-2 text-ui font-semibold">{t('setup.menu.manual')}</h3>
       <div className="grid gap-2 sm:grid-cols-4">
         <Input
           placeholder={t('setup.menu.category')}
@@ -865,13 +860,13 @@ function StaffStep({ onDone }: StepProps) {
       setPin('');
       await load();
     } catch (err: any) {
-      setErrors({ form: err?.message || t('setup.saveFailed') });
+      setErrors({ form: errorMessage(err, t('setup.saveFailed')) });
     }
   };
   return (
     <div className="space-y-3">
-      <h2 className="text-[15px] font-semibold">{t('setup.step.staff')}</h2>
-      <ul className="space-y-1 text-[13px]">
+      <h2 className="text-md font-semibold">{t('setup.step.staff')}</h2>
+      <ul className="space-y-1 text-ui">
         {users.map((u) => (
           <li key={u.id}>
             {u.displayName} ·{' '}
@@ -956,11 +951,11 @@ function DevicesStep({ settings, onDone, reload }: StepProps) {
   };
   return (
     <div className="space-y-3">
-      <h2 className="text-[15px] font-semibold">{t('setup.step.devices')}</h2>
-      <p className="text-[13px] text-gray-300">{t('setup.devices.help')}</p>
+      <h2 className="text-md font-semibold">{t('setup.step.devices')}</h2>
+      <p className="text-ui text-gray-300">{t('setup.devices.help')}</p>
       <div className="flex flex-wrap items-start gap-4">
         {host ? <QrBox value={`http://${host}:3333/`} /> : null}
-        <div className="space-y-1 text-[14px]">
+        <div className="space-y-1 text-sm">
           <div>
             {t('setup.devices.address')}:{' '}
             <b className="tabular-nums">
@@ -974,7 +969,7 @@ function DevicesStep({ settings, onDone, reload }: StepProps) {
           <Button size="sm" variant="secondary" onClick={() => void makeCode()}>
             {code ? t('setup.devices.newCode') : t('setup.devices.makeCode')}
           </Button>
-          <ul className="list-disc pl-5 text-[13px] text-gray-300">
+          <ul className="list-disc pl-5 text-ui text-gray-300">
             <li>{t('setup.devices.waiterApp')}</li>
             <li>{t('setup.devices.kds')}</li>
           </ul>
@@ -1031,17 +1026,17 @@ function FinishStep({
   const list = facts ? setupChecklist(facts) : [];
   return (
     <div className="space-y-3">
-      <h2 className="text-[15px] font-semibold">{t('setup.step.finish')}</h2>
+      <h2 className="text-md font-semibold">{t('setup.step.finish')}</h2>
       <ul className="space-y-1.5" data-testid="setup-checklist">
         {list.map((l) => (
           <li
             key={l.key}
-            className="flex items-center justify-between gap-2 text-[13px]"
+            className="flex items-center justify-between gap-2 text-ui"
           >
             <span>
               <span
                 aria-hidden
-                className={l.ok ? 'text-emerald-300' : 'text-amber-300'}
+                className={l.ok ? 'text-success' : 'text-warning'}
               >
                 {l.ok ? '✓' : '!'}
               </span>{' '}
@@ -1062,7 +1057,7 @@ function FinishStep({
           </li>
         ))}
       </ul>
-      <p className="text-[13px] text-gray-300">{t('setup.finish.next')}</p>
+      <p className="text-ui text-gray-300">{t('setup.finish.next')}</p>
       <Button onClick={() => void onDone()}>{t('setup.finish.done')}</Button>
     </div>
   );

@@ -9,8 +9,12 @@
  *     "printer offline" toast and the waiter who sent it a notification;
  *   - when it finally prints, everyone gets a "printer back" toast (from
  *     the printer-station loop);
- *   - when it gives up, the waiter and every admin get a notification
- *     pointing at Printer jobs, where it can be reprinted.
+ *   - when it gives up, or cannot be retried at all (paper out), the waiter
+ *     and every admin get a notification pointing at Printer jobs, where it
+ *     can be reprinted.
+ *
+ * `context.printerId` lets a screen show one notice per printer instead of
+ * one per slip, and take it away when that printer is back.
  */
 import { prisma } from '@db/client';
 import { broadcastPrinterEvent } from './realtime';
@@ -41,6 +45,28 @@ function slipNoun(payload: any): string {
   return payload?.meta?.voidSlip ? 'void slip' : 'order';
 }
 
+/** Parts a phone or till needs to say the message in its own language. */
+function messageParams(
+  name: string | null | undefined,
+  payload: any,
+): Record<string, string | boolean> {
+  const kind = String(payload?.meta?.kind || '').toUpperCase();
+  return {
+    printerName: String(name || payload?.meta?.routeLabel || '').trim(),
+    guestSlip: isGuestSlip(payload),
+    slip:
+      kind === 'PAYMENT' || kind === 'TICKET' || kind === 'CORRECTION'
+        ? kind
+        : payload?.meta?.voidSlip
+          ? 'VOID'
+          : 'ORDER',
+    where: [payload?.area, payload?.tableLabel]
+      .map((v) => String(v || '').trim())
+      .filter(Boolean)
+      .join(' '),
+  };
+}
+
 async function notifyUser(userId: unknown, message: string): Promise<void> {
   const id = Number(userId);
   if (!Number.isFinite(id) || id <= 0) return;
@@ -49,9 +75,26 @@ async function notifyUser(userId: unknown, message: string): Promise<void> {
     .catch(() => undefined);
 }
 
+/** Slips are being asked for, but no printer has been added yet. */
+export function notifyNoPrinter(): void {
+  try {
+    broadcastPrinterEvent({
+      level: 'warn',
+      kind: 'setup',
+      message:
+        'No printer is set up, so nothing was printed. An admin can add one under Printers.',
+      messageKey: 'printer.msg.noPrinter',
+      at: Date.now(),
+    });
+  } catch {
+    // best-effort
+  }
+}
+
 export async function notifyStationPrintQueued(input: {
   payload: any;
   printerName?: string | null;
+  printerId?: string | null;
 }): Promise<void> {
   const printer = printerLabel(input.printerName, input.payload);
   try {
@@ -59,11 +102,14 @@ export async function notifyStationPrintQueued(input: {
       level: 'error',
       kind: isGuestSlip(input.payload) ? 'receipt' : 'station',
       message: `${printer} is offline. ${isGuestSlip(input.payload) ? 'Receipts' : 'Slips'} will print when it is back.`,
+      messageKey: 'printer.msg.queued',
+      messageParams: messageParams(input.printerName, input.payload),
       at: Date.now(),
       context: {
         area: input.payload?.area,
         tableLabel: input.payload?.tableLabel,
         printer: input.printerName || null,
+        printerId: input.printerId || null,
       },
     });
   } catch {
@@ -78,6 +124,7 @@ export async function notifyStationPrintQueued(input: {
 export async function notifyStationPrintFailed(input: {
   payload: any;
   printerName?: string | null;
+  printerId?: string | null;
   error?: string | null;
 }): Promise<void> {
   const printer = printerLabel(input.printerName, input.payload);
@@ -89,11 +136,14 @@ export async function notifyStationPrintFailed(input: {
       level: 'error',
       kind: isGuestSlip(input.payload) ? 'receipt' : 'station',
       message,
+      messageKey: 'printer.msg.failed',
+      messageParams: messageParams(input.printerName, input.payload),
       detail: input.error || null,
       at: Date.now(),
       context: {
         area: input.payload?.area,
         tableLabel: input.payload?.tableLabel,
+        printerId: input.printerId || null,
       },
     });
   } catch {

@@ -30,6 +30,10 @@ export default defineConfig({
           '@prisma/adapter-libsql',
           /^@libsql\//,
           'libsql',
+          // Loads its native part from beside its own files. Bundled, it
+          // looked in `dist/main`, and an installed till could not print to
+          // (or even list) serial printers.
+          'serialport',
         ],
       },
     },

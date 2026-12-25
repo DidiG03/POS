@@ -222,6 +222,62 @@ describe('remote view pusher', () => {
     expect(pushes).toHaveLength(n);
   });
 
+  it('tells the relay about a removed device after a restart', async () => {
+    const a = await rv.pairRemoteDevice({
+      deviceName: 'a',
+      actorUserId: 1,
+      actorName: null,
+    });
+    if (!a.ok) throw new Error('pair failed');
+    await rv.remoteTick(T0);
+    // The internet is down when the phone is removed, then the till restarts.
+    relayStatus = 503;
+    await rv.revokeRemoteDevice(a.pairing.deviceId, 1);
+    await rv.remoteTick(T0 + 15_000);
+    rv.resetRemoteViewForTests();
+    relayStatus = 200;
+    await rv.remoteTick(T0 + 120_000);
+    expect(pushes[pushes.length - 1].body.devices).toEqual([]);
+    // Once it knows, the till is quiet again.
+    const n = pushes.length;
+    await rv.remoteTick(T0 + 240_000);
+    expect(pushes).toHaveLength(n);
+  });
+
+  it('keeps both devices when two are paired at the same moment', async () => {
+    const pair = (deviceName: string) =>
+      rv.pairRemoteDevice({ deviceName, actorUserId: 1, actorName: null });
+    await Promise.all([pair('a'), pair('b')]);
+    const { devices } = await rv.getRemoteViewStatus();
+    expect(devices.map((d) => d.name).sort()).toEqual(['a', 'b']);
+  });
+
+  it('gives up on a relay that never answers, and tries again', async () => {
+    await rv.pairRemoteDevice({
+      deviceName: 'a',
+      actorUserId: 1,
+      actorName: null,
+    });
+    let asked = 0;
+    vi.stubGlobal('fetch', (_url: string, init: any) => {
+      asked += 1;
+      return new Promise((_resolve, reject) => {
+        init.signal.addEventListener('abort', () =>
+          reject(new Error('The operation was aborted')),
+        );
+      });
+    });
+    const tick = rv.remoteTick(T0);
+    await vi.waitFor(() => expect(asked).toBe(1));
+    vi.advanceTimersByTime(rv.RELAY_TIMEOUT_MS);
+    await tick;
+    expect((await rv.getRemoteViewStatus()).online).toBe(false);
+    const again = rv.remoteTick(T0 + 61_000);
+    await vi.waitFor(() => expect(asked).toBe(2));
+    vi.advanceTimersByTime(rv.RELAY_TIMEOUT_MS);
+    await again;
+  });
+
   it('backs off while the relay is failing and reports the error', async () => {
     await rv.pairRemoteDevice({
       deviceName: 'a',

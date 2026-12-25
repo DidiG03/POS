@@ -122,8 +122,3 @@ export function installPosRealtimeSync(): void {
   // Electron still pings this after OS sleep.
   window.addEventListener('pos:os-resume', () => emitPosSyncCatchupSoon());
 }
-
-/** @internal vitest */
-export function resetPosRealtimeSyncForTests(): void {
-  installed = false;
-}

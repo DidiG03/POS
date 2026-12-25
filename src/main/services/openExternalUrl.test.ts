@@ -11,6 +11,17 @@ describe('sanitizeExternalUrl', () => {
     expect(sanitizeExternalUrl(url)).toBe(url);
   });
 
+  it('keeps an e-mail link as it is', () => {
+    const url = 'mailto:support@example.com?subject=Till%20help';
+    expect(sanitizeExternalUrl(url)).toBe(url);
+  });
+
+  it('drops a user name and password from a web link', () => {
+    expect(sanitizeExternalUrl('https://user:pw@example.com/a?b=1')).toBe(
+      'https://example.com/a?b=1',
+    );
+  });
+
   it('rejects non-web schemes', () => {
     expect(sanitizeExternalUrl('file:///tmp/x')).toBeNull();
     expect(sanitizeExternalUrl('javascript:alert(1)')).toBeNull();

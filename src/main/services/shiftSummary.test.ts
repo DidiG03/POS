@@ -125,6 +125,27 @@ describe('computeShiftPaidTotals', () => {
   });
 });
 
+describe('finalizeShiftAfterClockOut — sales unreadable', () => {
+  it('compares the counted cash with nothing, and still reports it', async () => {
+    vi.clearAllMocks();
+    notices.length = 0;
+    userFindUnique.mockResolvedValue({ displayName: 'Ada' });
+    orderFindMany.mockRejectedValue(new Error('disk I/O error'));
+    await expect(
+      finalizeShiftAfterClockOut({
+        shiftId: 3,
+        userId: 7,
+        openedAt: new Date('2026-09-05T10:00:00Z'),
+        closedAt: new Date('2026-09-05T22:00:00Z'),
+        cashCounted: 25000,
+      }),
+    ).rejects.toThrow(/disk I\/O/);
+    expect(notices.map((n) => n.message)).toEqual([
+      expect.stringMatching(/counted 25000\.00.*was not compared/),
+    ]);
+  });
+});
+
 describe('finalizeShiftAfterClockOut — closed automatically', () => {
   beforeEach(() => {
     vi.clearAllMocks();

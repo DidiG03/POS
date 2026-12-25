@@ -8,7 +8,7 @@ import {
   readFloorSnapshot,
 } from './posReadCache';
 import { peekTableBill } from './tableBill';
-import { isTransientNetworkError } from './reportAppError';
+import { isTransientNetworkError } from './networkError';
 
 export type TicketReadItems = Array<Record<string, unknown>>;
 

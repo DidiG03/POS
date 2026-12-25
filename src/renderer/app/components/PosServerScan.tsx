@@ -18,6 +18,11 @@ import { notifyBackendHostChanged } from '../../utils/posServerScanEvent';
 import { invalidateHostScopedCaches } from '../../utils/posReadCache';
 import { IconClose } from '../../components/icons';
 import { PosHostPicker } from './PosHostPicker';
+import {
+  trapDialogTab,
+  useDialogFocus,
+  useDialogKeys,
+} from '../../components/ui/Modal';
 
 export function PosServerScanPanel({
   autoScan = false,
@@ -164,18 +169,21 @@ export function PosServerScanPanel({
 
 export function PosServerScanOverlay({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
+  // Full-screen view, not a Modal, but focus behaves like one.
+  const dialogRef = useDialogFocus(true);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  useDialogKeys(true, (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      onClose();
+    } else trapDialogTab(e, dialogRef.current);
+  });
 
   return (
     <div className="fixed inset-0 z-[10000] flex items-center justify-center bg-[var(--pos-canvas)] px-4">
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby="pos-server-scan-title"
@@ -185,11 +193,11 @@ export function PosServerScanOverlay({ onClose }: { onClose: () => void }) {
           <div className="min-w-0">
             <div
               id="pos-server-scan-title"
-              className="truncate text-[15px] font-semibold tracking-tight text-[color:var(--pos-fg)]"
+              className="truncate text-md font-semibold tracking-tight text-[color:var(--pos-fg)]"
             >
               {t('boot.configureServer')}
             </div>
-            <div className="mt-0.5 text-[12px] text-[color:var(--pos-fg-muted)]">
+            <div className="mt-0.5 text-xs text-[color:var(--pos-fg-muted)]">
               {t('boot.cannotReachDetail')}
             </div>
           </div>

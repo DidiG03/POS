@@ -14,11 +14,11 @@ export function LocaleSync({ children }: { children: ReactNode }) {
     void (async () => {
       try {
         const s: any = await window.api.settings.get().catch(() => null);
-        const lng = normalizeLng(s?.preferences?.language);
-        if (cancelled) return;
-        await applyLng(lng);
+        const raw = s?.preferences?.language;
+        if (cancelled || raw == null || String(raw).trim() === '') return;
+        await applyLng(normalizeLng(raw));
       } catch {
-        if (!cancelled) await applyLng('en');
+        // Keep the language chosen before the first paint.
       }
     })();
 

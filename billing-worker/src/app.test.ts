@@ -267,6 +267,48 @@ describe('other routes', () => {
     expect((await t.post('/license/validate', { key: 'x' })).status).toBe(429);
   });
 
+  it('emails one address only so often, whoever asks and from wherever', async () => {
+    const t = setup();
+    const ask = (i: number, path = '/license/restore') =>
+      t.post(path, { email: 'owner@bar.al' }, { 'cf-connecting-ip': `10.0.0.${i}` });
+    for (let i = 0; i < 5; i++) expect((await ask(i)).status).toBe(200);
+    expect((await ask(6)).status).toBe(429);
+    expect((await ask(7, '/checkout/create')).status).toBe(429);
+    expect(t.sent).toHaveLength(5);
+    // Another customer is not held up by it.
+    const other = await t.post('/checkout/create', { email: 'late@cafe.al', edition: 'STORE' });
+    expect(other.body).toMatchObject({ emailed: true });
+  });
+
+  it('counts one IPv6 line as one caller', async () => {
+    const t = setup();
+    const ask = (last: string) =>
+      t.post('/license/restore', { email: 'nobody@x.al' }, { 'cf-connecting-ip': `2001:db8:1:2::${last}` });
+    for (let i = 0; i < 8; i++) expect((await ask(i.toString(16))).status).toBe(200);
+    expect((await ask('ffff')).status).toBe(429);
+  });
+
+  it('keeps Stripe error details out of the answer', async () => {
+    const t = setup();
+    const app = createBillingApp({
+      config: baseConfig,
+      stripe: {
+        ...fakeStripe(t.state).stripe,
+        prices: {
+          retrieve: async () => {
+            throw new Error('Invalid API Key provided: sk_live_****1234');
+          },
+        },
+      },
+      log: () => undefined,
+      sendLicenseKeyEmail: async () => undefined,
+      sendBillingPortalEmail: async () => undefined,
+    });
+    const res = await app(new Request('https://billing.test/plans'));
+    expect(res.status).toBe(500);
+    expect(await res.text()).not.toContain('sk_live');
+  });
+
   it('rejects oversized bodies and unknown routes', async () => {
     const t = setup();
     expect((await t.post('/license/validate', JSON.stringify({ key: 'x'.repeat(40_000) }))).status).toBe(413);

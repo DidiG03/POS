@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { WrappedKey } from './crypto';
+import { writeFileDurably } from '../durableFile';
 import { replaceFile } from './replaceFile';
 
 export const VAULT_VERSION = 2 as const;
@@ -19,6 +20,13 @@ export type VaultFile = {
   recovery: WrappedKey;
   unlockMode?: VaultUnlockMode;
   os?: VaultOsWrap;
+  /**
+   * The recovery key itself, wrapped by the OS like the till key, until the
+   * owner confirms having saved it. It used to be in memory only: a till
+   * closed on that screen never showed it again, and nobody could open the
+   * ledger or its backups once that PC was gone.
+   */
+  unsavedRecovery?: string;
 };
 
 export function vaultFilePath(userData: string): string {
@@ -45,7 +53,7 @@ export function pendingVaultFilePath(userData: string): string {
   return path.join(userData, 'vault.pending.json');
 }
 
-function parseVaultFile(file: string): VaultFile | null {
+export function readVaultFileAt(file: string): VaultFile | null {
   if (!fs.existsSync(file)) return null;
   try {
     const parsed = JSON.parse(fs.readFileSync(file, 'utf8')) as VaultFile;
@@ -63,6 +71,9 @@ function parseVaultFile(file: string): VaultFile | null {
       recovery: parsed.recovery,
       unlockMode: parsed.unlockMode,
       os,
+      unsavedRecovery: parsed.unsavedRecovery
+        ? String(parsed.unsavedRecovery)
+        : undefined,
     };
   } catch {
     return null;
@@ -73,15 +84,14 @@ export function readVaultFile(userData: string): VaultFile | null {
   const file = vaultFilePath(userData);
   // A write cut short on a platform where the swap is not atomic leaves the
   // complete new copy beside it.
-  return parseVaultFile(file) ?? parseVaultFile(`${file}.tmp`);
+  return readVaultFileAt(file) ?? readVaultFileAt(`${file}.tmp`);
 }
 
 export function readPendingVaultFile(userData: string): VaultFile | null {
-  return parseVaultFile(pendingVaultFilePath(userData));
+  return readVaultFileAt(pendingVaultFilePath(userData));
 }
 
 function writeVaultBody(file: string, vault: VaultFile): void {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
   const body: VaultFile = {
     version: VAULT_VERSION,
     recovery: vault.recovery,
@@ -89,17 +99,8 @@ function writeVaultBody(file: string, vault: VaultFile): void {
   };
   if (vault.passphrase) body.passphrase = vault.passphrase;
   if (vault.os?.blob) body.os = vault.os;
-  const tmp = `${file}.tmp`;
-  const fd = fs.openSync(tmp, 'w', 0o600);
-  try {
-    fs.writeSync(fd, `${JSON.stringify(body, null, 2)}\n`);
-    // On disk before the rename, or a power cut can leave an empty file
-    // under the final name.
-    fs.fsyncSync(fd);
-  } finally {
-    fs.closeSync(fd);
-  }
-  replaceFile(tmp, file);
+  if (vault.unsavedRecovery) body.unsavedRecovery = vault.unsavedRecovery;
+  writeFileDurably(file, `${JSON.stringify(body, null, 2)}\n`);
 }
 
 export function writeVaultFile(userData: string, vault: VaultFile): void {

@@ -1,11 +1,57 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { adminMobileLaunchHash } from './adminMobileBoot';
 import {
   companionPersistLocationHash,
   pickStoredBackendHost,
   portsFromLocation,
+  saveBackendHostFromUrl,
   servedByTill,
 } from './backendHost';
+
+describe('saveBackendHostFromUrl', () => {
+  let saved: Map<string, string>;
+  beforeEach(() => {
+    saved = new Map();
+    vi.stubGlobal('localStorage', {
+      setItem: (k: string, v: string) => saved.set(k, v),
+    });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('saves a till on this machine or the local network', () => {
+    for (const host of [
+      '192.168.1.20',
+      '10.0.0.5',
+      'localhost',
+      'till.local',
+    ]) {
+      saveBackendHostFromUrl(`?backend=${host}&http=4000&https=4443`);
+      expect(Object.fromEntries(saved)).toEqual({
+        pos_backend_host: host,
+        pos_backend_http: '4000',
+        pos_backend_https: '4443',
+      });
+    }
+  });
+
+  it('ignores a server somewhere else, ports included', () => {
+    for (const host of [
+      'evil.example',
+      '8.8.8.8',
+      '192.168.1.20.evil.example',
+      'evil.example/.local',
+      'user@evil.example',
+    ]) {
+      saveBackendHostFromUrl(`?backend=${encodeURIComponent(host)}&https=443`);
+    }
+    expect(saved.size).toBe(0);
+  });
+
+  it('can change only the port of the saved till', () => {
+    saveBackendHostFromUrl('?http=4000');
+    expect(Object.fromEntries(saved)).toEqual({ pos_backend_http: '4000' });
+  });
+});
 
 describe('companionPersistLocationHash', () => {
   it('lets Electron Admin/KDS reload via saveConfig', () => {

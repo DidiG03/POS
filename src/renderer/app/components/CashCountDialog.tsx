@@ -100,9 +100,7 @@ export function useCashCountClockOut(): {
         }}
       />
       {invalid ? (
-        <p className="mt-2 text-[12px] text-rose-400">
-          {t('cashCount.invalid')}
-        </p>
+        <p className="mt-2 text-xs text-danger">{t('cashCount.invalid')}</p>
       ) : null}
     </Modal>
   ) : null;

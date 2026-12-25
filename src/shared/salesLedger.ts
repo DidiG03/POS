@@ -6,8 +6,8 @@
  */
 
 import { isStoreCounterArea } from './editionCapabilities';
-import { roundMoney } from './pricing';
-import { splitChargedNetVat, sumTicketLinesNetVat } from './ticketRevenue';
+import { roundMoney, sumLineItemsGross } from './pricing';
+import { splitChargedNetVat } from './ticketRevenue';
 import { resolveVatEnabledFromMeta } from './vatFromFiscal';
 
 export type LedgerPaymentMethod = 'CASH' | 'CARD' | 'MIXED';
@@ -64,6 +64,55 @@ export function parsePaidAt(raw: unknown, fallback: Date = new Date()): Date {
   return fallback;
 }
 
+/**
+ * What a settled sale came to. A row that stored no total is worth its
+ * dishes plus service, less the discount. A bill on the house stores 0 too,
+ * and only its discount tells them apart: valued by its dishes alone, it
+ * went into the Z report's cash at full price.
+ */
+export function settledTotal(
+  sale: {
+    total?: unknown;
+    serviceChargeAmount?: unknown;
+    discountAmount?: unknown;
+  },
+  items: unknown,
+): number {
+  const stored = Number(sale.total);
+  if (stored > 0) return roundMoney(stored);
+  const service = Number(sale.serviceChargeAmount) || 0;
+  const discount = Number(sale.discountAmount) || 0;
+  return Math.max(0, roundMoney(sumLineItemsGross(items) + service - discount));
+}
+
+/**
+ * {@link settledTotal} split into net and VAT: as stored with the sale,
+ * else worked out from its lines for the amount the guest paid. With VAT
+ * off all of it is net.
+ */
+export function settledFigures(
+  sale: Parameters<typeof settledTotal>[0] & {
+    subtotal?: unknown;
+    vatAmount?: unknown;
+  },
+  items: unknown,
+  opts: { vatEnabled: boolean; defaultVatRate?: number },
+): { net: number; vat: number; total: number } {
+  const total = settledTotal(sale, items);
+  if (!opts.vatEnabled) return { net: total, vat: 0, total };
+  const storedVat = Number(sale.vatAmount);
+  if (storedVat > 0 && Number(sale.total) > 0) {
+    return { net: Number(sale.subtotal) || 0, vat: storedVat, total };
+  }
+  const split = splitChargedNetVat(
+    items,
+    total,
+    true,
+    Number(opts.defaultVatRate) || 0,
+  );
+  return { net: roundMoney(split.net), vat: roundMoney(split.vat), total };
+}
+
 export function saleFiguresFromPayload(
   payload: unknown,
   settings?: unknown,
@@ -73,17 +122,12 @@ export function saleFiguresFromPayload(
   const items = Array.isArray(p?.items) ? p.items : [];
   const vatEnabled = resolveVatEnabledFromMeta(meta, settings);
   const defaultVatRate = Number((settings as any)?.defaultVatRate || 0);
-  const goods = sumTicketLinesNetVat(items, vatEnabled, defaultVatRate);
   const serviceChargeAmount = roundMoney(meta.serviceChargeAmount || 0);
   const discountAmount = roundMoney(meta.discountAmount || 0);
-  const fallbackTotal = Math.max(
-    0,
-    roundMoney(goods.net + goods.vat + serviceChargeAmount - discountAmount),
-  );
   const totalAfter = Number(meta.totalAfter);
   const total = Number.isFinite(totalAfter)
     ? Math.max(0, roundMoney(totalAfter))
-    : fallbackTotal;
+    : settledTotal({ serviceChargeAmount, discountAmount }, items);
   // VAT on the amount charged (after discount / service charge), as filed.
   const { vat } = splitChargedNetVat(items, total, vatEnabled, defaultVatRate);
   // Round the VAT, then net is what is left: rounding both on their own

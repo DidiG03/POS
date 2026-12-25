@@ -115,7 +115,7 @@ describe('automatic backups', () => {
         config: autoBackupConfig(h.settings),
         status: h.store.get(AUTO_BACKUP_STATUS_KEY),
         now: Date.now(),
-      }),
+      })?.message,
     ).toMatch(/last automatic backup failed/i);
   });
 
@@ -171,7 +171,7 @@ describe('automatic backups', () => {
           reason: 'z',
           lastOkAt: new Date(now - 25 * H).toISOString(),
         },
-      }),
+      })?.message,
     ).toMatch(/25 hours/);
     expect(
       autoBackupWarning({

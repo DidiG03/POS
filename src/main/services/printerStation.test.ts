@@ -194,7 +194,26 @@ describe('printer station retry pass', () => {
     await tick();
     expect(h.print.mock.calls[0][0].meta.lateSentAtIso).toBe(sentAtIso);
     expect(h.event).toHaveBeenCalledWith(
-      expect.objectContaining({ level: 'info', kind: 'recovered' }),
+      expect.objectContaining({
+        level: 'info',
+        kind: 'recovered',
+        messageKey: 'printer.msg.recovered',
+        messageParams: { count: 1, late: 1 },
+      }),
     );
+  });
+
+  it('names the printers that are back, so only their notices go away', async () => {
+    h.loadDue.mockResolvedValueOnce([
+      row(1, 'bar'),
+      row(2, 'kitchen'),
+      row(3, 'bar'),
+    ]);
+    h.print.mockImplementation(async (_p: unknown, _s: unknown, prof: any) =>
+      prof.id === 'bar' ? { ok: true } : { ok: false, error: 'timeout' },
+    );
+    await tick();
+    const [event] = h.event.mock.calls.at(-1) as any[];
+    expect(event.context).toMatchObject({ recoveries: 2, printerIds: ['bar'] });
   });
 });

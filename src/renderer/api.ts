@@ -1,5 +1,6 @@
 import { newIdempotencyKey } from './utils/idempotency';
 import { tryOrQueue } from './utils/offlineQueue';
+import { printOutcome, type PrintOutcome } from './utils/printOutcome';
 
 export interface TicketLinePayload {
   sku?: string;
@@ -117,14 +118,16 @@ export async function logTicket(
  * attempt so a lost response retries as a no-op on the host instead of
  * printing a second chit. Routed through the durable queue so a Wi-Fi drop
  * still delivers the ticket once, without the waiter tapping Send again.
+ *
+ * Answers what became of the slip, for the screen to say.
  */
 export async function printTicket(
   input: import('@shared/ipc').PrintTicketInput,
-): Promise<{ queued: boolean }> {
+): Promise<PrintOutcome> {
   const payload = {
     ...input,
     idempotencyKey: input.idempotencyKey || newIdempotencyKey(),
   };
   const r = await tryOrQueue('tickets.print', payload);
-  return { queued: Boolean(r?.queued) };
+  return r.queued ? 'later' : printOutcome(r.result);
 }

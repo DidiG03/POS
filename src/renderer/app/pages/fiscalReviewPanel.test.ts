@@ -8,10 +8,9 @@ import { describe, expect, it } from 'vitest';
  * "Send again" for them, not ask the admin to look them up in easyPos.
  */
 describe('Settings › Fiskalizimi review panel', () => {
-  const src = readFileSync(join(__dirname, 'AdminSettingsPage.tsx'), 'utf8');
-  const panel = src.slice(
-    src.indexOf('function FiscalReviewPanel'),
-    src.indexOf('function DiskProtectionSettings'),
+  const panel = readFileSync(
+    join(__dirname, 'settings/FiscalReviewPanel.tsx'),
+    'utf8',
   );
 
   it('gives never-sent and refused sales their own Send button', () => {

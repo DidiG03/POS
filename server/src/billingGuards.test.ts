@@ -4,6 +4,9 @@ import {
   canIssueLicense,
   clientIpFromHeaders,
   mapSubStatus,
+  MAX_RATE_LIMIT_BUCKETS,
+  rateLimitAddress,
+  rateLimitBucketsForTests,
   resetRateLimitsForTests,
   shouldUpdatePaymentInsteadOfCheckout,
 } from './billingGuards';
@@ -79,5 +82,38 @@ describe('allowRateLimit', () => {
     expect(allowRateLimit('ip:b', 1, 100, 1_000)).toBe(true);
     expect(allowRateLimit('ip:b', 1, 100, 1_050)).toBe(false);
     expect(allowRateLimit('ip:b', 1, 100, 1_101)).toBe(true);
+  });
+
+  it('forgets finished windows instead of growing without end', () => {
+    for (let i = 0; i < MAX_RATE_LIMIT_BUCKETS; i++)
+      allowRateLimit(`old:${i}`, 1, 100, 1_000);
+    expect(allowRateLimit('new', 1, 100, 5_000)).toBe(true);
+    expect(rateLimitBucketsForTests()).toBe(1);
+  });
+
+  it('stays bounded even while every window is still open', () => {
+    for (let i = 0; i < MAX_RATE_LIMIT_BUCKETS + 50; i++)
+      allowRateLimit(`k:${i}`, 1, 60_000, 1_000);
+    expect(rateLimitBucketsForTests()).toBeLessThanOrEqual(
+      MAX_RATE_LIMIT_BUCKETS,
+    );
+  });
+});
+
+describe('rateLimitAddress', () => {
+  it('keeps an IPv4 address, also when written as IPv6', () => {
+    expect(rateLimitAddress('203.0.113.9')).toBe('203.0.113.9');
+    expect(rateLimitAddress('::ffff:203.0.113.9')).toBe('203.0.113.9');
+    expect(rateLimitAddress('')).toBe('unknown');
+  });
+
+  it('groups IPv6 by the /64 a line is given', () => {
+    const line = '2001:db8:1:2::/64';
+    expect(rateLimitAddress('2001:db8:1:2::1')).toBe(line);
+    expect(rateLimitAddress('2001:0db8:0001:0002:aaaa:bbbb:cccc:dddd')).toBe(
+      line,
+    );
+    expect(rateLimitAddress('2001:db8:1:3::1')).not.toBe(line);
+    expect(rateLimitAddress('2001:db8::1')).toBe('2001:db8:0:0::/64');
   });
 });

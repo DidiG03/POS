@@ -1,4 +1,5 @@
 import React, { Component, ErrorInfo, ReactNode } from 'react';
+import i18n from '../i18n/config';
 import { Button } from './ui/Button';
 import { Card } from './ui/Surface';
 import { emitPosSyncCatchup } from '../utils/posReadCache';
@@ -116,7 +117,7 @@ export class ErrorBoundary extends Component<Props, State> {
         <div className="pos-app pos-app--auth flex min-h-screen flex-col items-center justify-center p-6">
           <Card className="w-full max-w-md">
             <div className="flex items-start gap-3">
-              <span className="mt-px shrink-0 text-rose-400" aria-hidden>
+              <span className="mt-px shrink-0 text-danger" aria-hidden>
                 <svg
                   className="pos-icon"
                   viewBox="0 0 24 24"
@@ -132,22 +133,20 @@ export class ErrorBoundary extends Component<Props, State> {
                 </svg>
               </span>
               <div className="min-w-0">
-                <h2 className="text-[15px] font-semibold tracking-tight text-gray-50">
-                  Something went wrong
+                <h2 className="text-md font-semibold tracking-tight text-gray-50">
+                  {i18n.t('errors.somethingWrong')}
                 </h2>
-                <p className="mt-1.5 text-[13px] leading-relaxed text-gray-400">
-                  The application encountered an unexpected error. Please try
-                  refreshing the page or contact support if the problem
-                  persists.
+                <p className="mt-1.5 text-ui leading-relaxed text-gray-400">
+                  {i18n.t('errors.somethingWrongBody')}
                 </p>
               </div>
             </div>
             {process.env.NODE_ENV !== 'production' && this.state.error && (
               <details className="mt-4">
-                <summary className="cursor-pointer text-[12px] font-medium text-gray-500 hover:text-gray-300">
-                  Error details (dev only)
+                <summary className="cursor-pointer text-xs font-medium text-gray-500 hover:text-gray-300">
+                  {i18n.t('errors.detailsDev')}
                 </summary>
-                <pre className="pos-well mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words p-2.5 font-mono text-[11px] leading-relaxed text-gray-400">
+                <pre className="pos-well mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words p-2.5 font-mono text-2xs leading-relaxed text-gray-400">
                   {this.state.error.toString()}
                   {this.state.errorInfo?.componentStack}
                 </pre>
@@ -166,7 +165,7 @@ export class ErrorBoundary extends Component<Props, State> {
                 }
               }}
             >
-              Try again
+              {i18n.t('errors.tryAgain')}
             </Button>
             <Button
               variant="secondary"
@@ -177,7 +176,7 @@ export class ErrorBoundary extends Component<Props, State> {
                 window.location.reload();
               }}
             >
-              Reload Application
+              {i18n.t('errors.reload')}
             </Button>
           </Card>
         </div>

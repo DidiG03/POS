@@ -65,13 +65,32 @@ export function isTrustedLanClient(
   return isElectronCompanionOrigin(origin);
 }
 
+/**
+ * Routes a page without an origin of its own (`Origin: null`) may read:
+ * "is there a till here, and which one?".
+ *
+ * A packaged Admin or KDS window is such a page, and its till scan probes
+ * these (`discoverPosHosts.ts`); everything else it asks for goes through
+ * its main process. But any website can also send `Origin: null` from a
+ * sandboxed frame, and the till trusts its own machine without a token. A
+ * page open in a browser there could read the staff list and the kitchen,
+ * and pair itself as a kitchen display, when every route answered `null`.
+ */
+const OPAQUE_ORIGIN_PATHS: ReadonlySet<string> = new Set([
+  '/kds/debug',
+  '/health',
+]);
+
 export function allowLanCorsOrigin(
   origin: string | undefined,
   hostHeader: string | undefined,
   extra: string[] = [],
+  pathname = '',
 ): string | null {
   if (!origin) return null;
-  if (origin === 'null') return 'null';
+  if (origin === 'null') {
+    return OPAQUE_ORIGIN_PATHS.has(pathname) ? 'null' : null;
+  }
   const allowList = new Set<string>([
     ...extra,
     ...ELECTRON_COMPANION_ORIGINS,

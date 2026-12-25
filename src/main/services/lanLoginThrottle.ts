@@ -21,8 +21,9 @@
  *   - `IP_SPRAY_LOCK_AFTER_FAILURES` failures from one device across all
  *     accounts lock the device, so it cannot walk every name in turn.
  *
- * The till itself (loopback) is never throttled, so an owner can always sign
- * in at the counter.
+ * Requests from the till's own machine are throttled too: its screen signs
+ * in over IPC, with its own throttle, so nothing at the counter depends on
+ * unlimited attempts over HTTP.
  *
  * An attempt is reserved with `beginLanLoginAttempt` before the PIN is
  * checked. The check is async (bcrypt), and counting only after it let 30

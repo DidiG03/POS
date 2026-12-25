@@ -108,11 +108,6 @@ function barcodeTakenError(): Error {
 let lastExpireStaleStockAt = 0;
 const EXPIRE_STALE_STOCK_EVERY_MS = 60_000;
 
-/** @internal vitest */
-export function resetMenuListThrottleForTests(): void {
-  lastExpireStaleStockAt = 0;
-}
-
 /**
  * Waiter phones poll the menu through SWR. Expiring yesterday's 86s is a
  * write — do it at most once a minute so ten tablets cannot stampede SQLite.
@@ -340,4 +335,24 @@ export async function updateMenuItemFromInput(payload: unknown) {
     { sku: data.sku, price: data.price, vatRate: data.vatRate },
   );
   return true;
+}
+
+/**
+ * Take an item off the menu. The row stays, switched off: past bills and
+ * reports still refer to it. An item already gone is not an error; a ledger
+ * that could not be written is, and used to be reported as done.
+ */
+export async function removeMenuItem(id: number): Promise<void> {
+  await prisma.menuItem.updateMany({ where: { id }, data: { active: false } });
+}
+
+/** Take a category off the menu with all its items, or neither. */
+export async function removeMenuCategory(id: number): Promise<void> {
+  await prisma.$transaction(async (tx: typeof prisma) => {
+    await tx.category.updateMany({ where: { id }, data: { active: false } });
+    await tx.menuItem.updateMany({
+      where: { categoryId: id },
+      data: { active: false },
+    });
+  });
 }

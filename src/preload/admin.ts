@@ -5,24 +5,11 @@
  *   - `window.__ADMIN_APP__ = true` so the renderer allows the admin shell
  *     over LAN (tablets still cannot open Admin)
  *   - `window.__POS_HOST__` so the HTTP polyfill targets the saved till
+ *
+ * The window is sandboxed: only `electron` can be imported here. Anything
+ * that needs Node is asked of the main process.
  */
-import os from 'node:os';
 import { contextBridge, ipcRenderer } from 'electron';
-import { httpHostForLocalPos } from '@shared/localPosHost';
-
-function localInterfaceAddresses(): string[] {
-  const out: string[] = [];
-  try {
-    for (const list of Object.values(os.networkInterfaces())) {
-      for (const ni of list || []) {
-        if (ni?.address) out.push(ni.address);
-      }
-    }
-  } catch {
-    // ignore
-  }
-  return out;
-}
 
 type AdminConfig = {
   host: string;
@@ -120,13 +107,13 @@ ipcRenderer.on('updater:run-fleet-check', () => {
 });
 
 try {
-  const cfg = ipcRenderer.sendSync(
-    'adminApp:getConfigSync',
-  ) as AdminConfig | null;
+  const cfg = ipcRenderer.sendSync('adminApp:getConfigSync') as
+    | (AdminConfig & { connectHost: string })
+    | null;
   if (cfg && cfg.host) {
     contextBridge.exposeInMainWorld('__POS_HOST__', {
       host: cfg.host,
-      connectHost: httpHostForLocalPos(cfg.host, localInterfaceAddresses()),
+      connectHost: cfg.connectHost,
       httpPort: cfg.httpPort,
       httpsPort: cfg.httpsPort || null,
     });

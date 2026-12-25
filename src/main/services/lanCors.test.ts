@@ -22,10 +22,29 @@ describe('allowLanCorsOrigin', () => {
   });
 
   it('allows packaged Electron file origins', () => {
-    expect(allowLanCorsOrigin('null', '192.168.33.250:3333')).toBe('null');
     expect(allowLanCorsOrigin('file://', '192.168.33.250:3333')).toBe(
       'file://',
     );
+  });
+
+  // Any website can send `Origin: null` from a sandboxed frame.
+  it('lets a page without an origin only ask which till this is', () => {
+    const allow = (path?: string) =>
+      allowLanCorsOrigin('null', '127.0.0.1:3333', [], path);
+    expect(allow('/kds/debug')).toBe('null');
+    expect(allow('/health')).toBe('null');
+    for (const path of [
+      '/auth/users',
+      '/settings',
+      '/kds/tickets',
+      '/kds/pair',
+      '/pairing/verify',
+      '/auth/login',
+      '/kds/debug/',
+      undefined,
+    ]) {
+      expect(allow(path)).toBe(null);
+    }
   });
 
   it('rejects a random website', () => {

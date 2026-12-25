@@ -2,15 +2,25 @@ import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
+  foldNotificationsByDay,
   formatNotificationTime,
-  groupNotifications,
   notificationHref,
   parseNotification,
-  type NotificationKind,
+  type NotificationDay,
   type NotificationTone,
+  type ParsedNotification,
 } from '@shared/notificationDisplay';
-import { Badge, EmptyState, cn } from './ui';
-import { IconBell, IconChevronDown, IconChevronRight } from './icons';
+import { EmptyState, cn } from './ui';
+import {
+  IconBell,
+  IconChevronRight,
+  IconClock,
+  IconLock,
+  IconPlus,
+  IconPrinter,
+  IconReceipt,
+  IconTables,
+} from './icons';
 
 export type NotificationRow = {
   id: number;
@@ -20,19 +30,35 @@ export type NotificationRow = {
   createdAt: string;
 };
 
-const GROUP_KEY: Record<NotificationKind, string> = {
-  fiscal: 'inbox.groupFiscal',
-  security: 'inbox.groupSecurity',
-  ticket: 'inbox.groupTicket',
-  shift: 'inbox.groupShift',
-  request: 'inbox.groupRequest',
-  other: 'inbox.groupOther',
+const DAY_KEY: Record<NotificationDay, string> = {
+  today: 'inbox.dayToday',
+  yesterday: 'inbox.dayYesterday',
+  earlier: 'inbox.dayEarlier',
 };
 
-const TONE: Record<NotificationTone, 'danger' | 'warn' | 'neutral'> = {
-  danger: 'danger',
-  warn: 'warn',
-  neutral: 'neutral',
+/** The small icon tile on each row: what it is about, coloured by how bad. */
+function rowIcon(parsed: ParsedNotification) {
+  if (/print/i.test(parsed.titleKey)) return IconPrinter;
+  switch (parsed.kind) {
+    case 'fiscal':
+      return IconReceipt;
+    case 'security':
+      return IconLock;
+    case 'ticket':
+      return IconTables;
+    case 'shift':
+      return IconClock;
+    case 'request':
+      return IconPlus;
+    default:
+      return IconBell;
+  }
+}
+
+const TONE_TILE: Record<NotificationTone, string> = {
+  danger: 'pos-notif-icon--danger',
+  warn: 'pos-notif-icon--warn',
+  neutral: '',
 };
 
 export function NotificationsPanel({
@@ -47,30 +73,59 @@ export function NotificationsPanel({
   onNavigate?: () => void;
 }) {
   const { t } = useTranslation();
-  const groups = useMemo(() => groupNotifications(items), [items]);
+  // Fiscal problems need someone to act (check easyPos, fix a setting), so
+  // they sit on top whatever their age; everything else goes by day.
+  const { pinned, days } = useMemo(() => {
+    const isAction = (n: NotificationRow) =>
+      parseNotification(n.message, n.type).kind === 'fiscal';
+    return {
+      pinned: foldNotificationsByDay(items.filter(isAction)).flatMap(
+        (g) => g.items,
+      ),
+      days: foldNotificationsByDay(items.filter((n) => !isAction(n))),
+    };
+  }, [items]);
 
   if (!items.length) {
     return (
       <EmptyState
         compact
         icon={<IconBell />}
-        title={empty || t('common.noNotifications')}
+        title={empty || t('inbox.allCaughtUp')}
+        description={empty ? undefined : t('inbox.allCaughtUpHint')}
       />
     );
   }
 
   return (
-    <div className="space-y-3">
-      {groups.map((group) => (
-        <section key={group.kind}>
-          <div className="pos-section-label mb-1.5 px-1">
-            {t(GROUP_KEY[group.kind])}
-          </div>
-          <ul className="space-y-1">
-            {group.items.map((row) => (
-              <NotificationCard
-                key={row.id}
-                row={row}
+    <div className="space-y-4">
+      {pinned.length ? (
+        <section>
+          <div className="pos-section-label mb-2">{t('inbox.needsAction')}</div>
+          <ul className="pos-notif-list">
+            {pinned.map((entry) => (
+              <NotificationLine
+                key={entry.row.id}
+                row={entry.row}
+                count={entry.count}
+                unread={entry.unread}
+                admin={admin}
+                onNavigate={onNavigate}
+              />
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {days.map((group) => (
+        <section key={group.day}>
+          <div className="pos-section-label mb-2">{t(DAY_KEY[group.day])}</div>
+          <ul className="pos-notif-list">
+            {group.items.map((entry) => (
+              <NotificationLine
+                key={entry.row.id}
+                row={entry.row}
+                count={entry.count}
+                unread={entry.unread}
                 admin={admin}
                 onNavigate={onNavigate}
               />
@@ -82,12 +137,16 @@ export function NotificationsPanel({
   );
 }
 
-function NotificationCard({
+function NotificationLine({
   row,
+  count,
+  unread,
   admin,
   onNavigate,
 }: {
   row: NotificationRow;
+  count: number;
+  unread: boolean;
   admin: boolean;
   onNavigate?: () => void;
 }) {
@@ -95,111 +154,86 @@ function NotificationCard({
   const navigate = useNavigate();
   const parsed = parseNotification(row.message, row.type);
   const href = notificationHref(parsed, { createdAt: row.createdAt, admin });
-  const unread = !row.readAt;
   const [open, setOpen] = useState(false);
+  const title = t(parsed.titleKey, parsed.titleParams);
   const summary = parsed.summaryKey
     ? t(parsed.summaryKey, parsed.summaryParams)
     : '';
   const extras = parsed.summaryParams?.extras
     ? String(parsed.summaryParams.extras)
     : '';
-  const openHint = href?.pathname.startsWith('/admin/settings')
-    ? t('inbox.openFiscal')
-    : href?.pathname.startsWith('/admin/tickets')
-      ? t('inbox.openTicket')
-      : href?.pathname === '/admin'
-        ? t('inbox.openStaff')
-        : href?.pathname.startsWith('/app/tables')
-          ? t('inbox.openTable')
-          : t('inbox.openHint');
+  const Icon = rowIcon(parsed);
+  const time = formatNotificationTime(row.createdAt, t, Date.now(), true);
 
-  const go = () => {
-    if (!href) return;
-    navigate(`${href.pathname}${href.search}`);
-    onNavigate?.();
+  const onPress = () => {
+    if (href) {
+      navigate(`${href.pathname}${href.search}`);
+      onNavigate?.();
+      return;
+    }
+    if (parsed.detail || summary) setOpen((v) => !v);
   };
 
   return (
-    <li
-      className={cn(
-        'rounded-[0.7rem] border px-2.5 py-2 text-left',
-        unread
-          ? 'border-[var(--pos-border-strong)] bg-[var(--pos-surface-2)]'
-          : 'border-transparent bg-[var(--pos-hover)]',
-        href &&
-          'cursor-pointer transition-colors hover:border-[var(--pos-border-strong)] hover:bg-[var(--pos-surface-3)]',
-      )}
-    >
+    <li className={cn('pos-notif-row', unread && 'pos-notif-row--unread')}>
       <button
         type="button"
-        className="block w-full text-left"
-        onClick={go}
-        disabled={!href}
-        aria-label={
-          href
-            ? `${t(parsed.titleKey, parsed.titleParams)}${parsed.where ? ` · ${parsed.where}` : ''} · ${openHint}`
-            : undefined
-        }
+        className="pos-notif-hit"
+        onClick={onPress}
+        aria-expanded={!href ? open : undefined}
+        aria-label={[title, parsed.where, time].filter(Boolean).join(' · ')}
       >
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <Badge tone={TONE[parsed.tone]} dot>
-                {t(parsed.titleKey, parsed.titleParams)}
-              </Badge>
-              {parsed.where ? (
-                <span className="truncate text-[11px] font-medium text-gray-400">
-                  {parsed.where}
-                </span>
-              ) : null}
-            </div>
-            {summary ? (
-              <p className="mt-1 text-[12px] leading-snug text-gray-300">
-                {summary}
-                {extras ? (
-                  <span className="text-gray-500"> · {extras}</span>
-                ) : null}
-              </p>
+        <span className={cn('pos-notif-icon', TONE_TILE[parsed.tone])}>
+          <Icon className="size-4" />
+        </span>
+        {/* Two lines, like a mail inbox: what and when, then the one-line
+            gist with the place in front. The full text is a tap away. */}
+        <span className="min-w-0 flex-1">
+          <span className="pos-notif-line1">
+            <span className="pos-notif-title">{title}</span>
+            {count > 1 ? (
+              <span className="pos-notif-count">×{count}</span>
             ) : null}
-            {href ? (
-              <p className="mt-1 flex items-center gap-0.5 text-[11px] font-medium text-sky-300/90">
-                {openHint}
-                <IconChevronRight className="size-3.5" />
-              </p>
-            ) : null}
-          </div>
-          <div className="flex shrink-0 flex-col items-end gap-1">
-            <span className="text-[11px] text-gray-500 tabular">
-              {formatNotificationTime(row.createdAt, t)}
+            <span className="pos-notif-time">{time}</span>
+          </span>
+          {summary || parsed.where ? (
+            <span className="pos-notif-summary">
+              {[
+                // The place in front, unless the sentence already names it.
+                parsed.where && !summary.includes(parsed.where)
+                  ? parsed.where
+                  : '',
+                summary + (extras ? ` · ${extras}` : ''),
+              ]
+                .filter(Boolean)
+                .join(' · ')}
             </span>
-            {unread ? (
-              <Badge tone="accent">{t('common.newBadge')}</Badge>
-            ) : null}
-          </div>
-        </div>
+          ) : null}
+        </span>
+        {unread ? <span className="pos-notif-dot" aria-hidden /> : null}
+        {href ? (
+          <IconChevronRight className="size-4 shrink-0 self-center text-[color:var(--pos-fg-muted)]" />
+        ) : null}
       </button>
-      {parsed.detail ? (
+      {href && parsed.detail ? (
+        // The row itself opens the linked page, so the text has its own button.
         <button
           type="button"
-          className="mt-1.5 flex items-center gap-1 text-[11px] font-medium text-gray-500 hover:text-gray-300"
-          onClick={(e) => {
-            e.stopPropagation();
-            setOpen((v) => !v);
-          }}
+          className="pos-notif-more"
+          aria-expanded={open}
+          onClick={() => setOpen((v) => !v)}
         >
-          <IconChevronDown
-            className={cn(
-              'size-3.5 transition-transform',
-              open ? 'rotate-180' : '',
-            )}
-          />
           {open ? t('inbox.hideDetails') : t('inbox.showDetails')}
         </button>
       ) : null}
-      {open && parsed.detail ? (
-        <p className="mt-1 break-words font-mono text-[11px] leading-relaxed text-gray-500">
-          {parsed.detail}
-        </p>
+      {open ? (
+        // Tapped open: the whole sentence, then the stored text if any.
+        <div className="pos-notif-detail">
+          {summary ? <p className="pos-notif-full">{summary}</p> : null}
+          {parsed.detail ? (
+            <p className="pos-notif-raw">{parsed.detail}</p>
+          ) : null}
+        </div>
       ) : null}
     </li>
   );

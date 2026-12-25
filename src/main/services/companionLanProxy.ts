@@ -6,11 +6,11 @@
  * after a successful scan.
  */
 import type { IpcMain, WebContents } from 'electron';
-import os from 'node:os';
 import {
   httpHostForLocalPos,
   isThisMachineAddress,
 } from '@shared/localPosHost';
+import { localAddresses } from './localAddresses';
 import {
   TILL_IDENTITY_CHANGED,
   createPinnedTillClient,
@@ -48,7 +48,7 @@ function tillRequestFor(input: {
   const path = assertCompanionLanPath(input.path);
   const host = String(input.host || '').trim();
   if (!host) throw new Error('Host is required');
-  const locals = companionLocalAddresses();
+  const locals = localAddresses();
   return {
     host,
     connectHost: httpHostForLocalPos(host, locals),
@@ -64,20 +64,6 @@ const FORWARD_HEADERS = new Set([
   'idempotency-key',
   'x-pos-client',
 ]);
-
-export function companionLocalAddresses(): string[] {
-  const out: string[] = [];
-  try {
-    for (const list of Object.values(os.networkInterfaces())) {
-      for (const ni of list || []) {
-        if (ni?.address) out.push(ni.address);
-      }
-    }
-  } catch {
-    // ignore
-  }
-  return out;
-}
 
 export function assertCompanionLanPath(path: string): string {
   const raw = String(path || '');

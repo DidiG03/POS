@@ -282,7 +282,11 @@ export type PrinterEventPayload = {
   level?: 'error' | 'warn' | 'info';
   /** `recovered` when a queued print went through after an outage. */
   kind?: string;
+  /** English text; screens that know `messageKey` show it translated. */
   message?: string;
+  /** Translation key under `printer.msg` (see PrinterNotification). */
+  messageKey?: string;
+  messageParams?: Record<string, string | number | boolean | null>;
   detail?: string | null;
   at?: number;
   context?: Record<string, unknown>;

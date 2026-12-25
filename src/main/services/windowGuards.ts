@@ -8,7 +8,9 @@
  *   - `window.open` never creates an app window; web links open in the
  *     system browser instead (the UI's links already go that way);
  *   - a window may navigate only within the app's own page (the renderer
- *     file, or the dev server in development); a web link opens outside.
+ *     file, or the dev server in development); a web link opens outside;
+ *   - a window gets no camera, microphone, location or USB. Electron grants
+ *     whatever a page asks for unless the app says no.
  */
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,6 +18,12 @@ import type { App, WebContents } from 'electron';
 import { openExternalUrl, sanitizeExternalUrl } from './openExternalUrl';
 
 export type AppPage = { rendererIndexHtml: string; devUrl?: string };
+
+/** All the app's pages ask for: the Copy buttons, and full screen. */
+const ALLOWED_PERMISSIONS: ReadonlySet<string> = new Set([
+  'clipboard-sanitized-write',
+  'fullscreen',
+]);
 
 function devOrigin(devUrl?: string): string | null {
   if (!devUrl) return null;
@@ -52,6 +60,12 @@ function openOutside(url: string): void {
 }
 
 export function guardWebContents(contents: WebContents, page: AppPage): void {
+  contents.session.setPermissionRequestHandler((_wc, permission, answer) =>
+    answer(ALLOWED_PERMISSIONS.has(permission)),
+  );
+  contents.session.setPermissionCheckHandler((_wc, permission) =>
+    ALLOWED_PERMISSIONS.has(permission),
+  );
   contents.setWindowOpenHandler(({ url }) => {
     openOutside(url);
     return { action: 'deny' };

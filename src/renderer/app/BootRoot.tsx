@@ -1,3 +1,4 @@
+import { ConfirmHost } from '../components/ui/confirm';
 import { watchForBackend } from '../utils/bootRecovery';
 import React, { useEffect, useState } from 'react';
 import { RouterProvider, createHashRouter } from 'react-router-dom';
@@ -555,6 +556,7 @@ export function BootRoot() {
               </MaybeLicenseGate>
               <PosServerScanHostGate />
               <AppUpdateNotice />
+              <ConfirmHost />
               <React.Suspense fallback={null}>
                 <Toaster />
               </React.Suspense>

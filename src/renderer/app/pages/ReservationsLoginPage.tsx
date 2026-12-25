@@ -288,7 +288,7 @@ export default function ReservationsLoginPage() {
         </div>
 
         {sortedStaff.length === 0 ? (
-          <div className="bg-amber-900/25 border border-amber-700/50 rounded-xl p-3 text-sm">
+          <div className="bg-warning-soft border border-warning-line rounded-xl p-3 text-sm">
             {t('reservations.noHostAdminUsers')}
           </div>
         ) : (
@@ -313,10 +313,10 @@ export default function ReservationsLoginPage() {
                       </div>
                     </div>
                     <span
-                      className={`text-[10px] uppercase tracking-wide font-semibold px-1.5 py-0.5 rounded border whitespace-nowrap ${
+                      className={`text-2xs uppercase tracking-wide font-semibold px-1.5 py-0.5 rounded border whitespace-nowrap ${
                         String(u.role).toUpperCase() === 'ADMIN'
-                          ? 'bg-amber-900/40 border-amber-700 text-amber-100'
-                          : 'bg-emerald-900/40 border-emerald-700 text-emerald-100'
+                          ? 'bg-warning-soft border-warning-line text-warning-on'
+                          : 'bg-success-soft border-success-line text-success-on'
                       }`}
                     >
                       {u.role}

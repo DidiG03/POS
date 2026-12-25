@@ -19,6 +19,8 @@ export function sanitizeExternalUrl(raw: string): string | null {
   try {
     const parsed = new URL(url);
     if (!ALLOWED.has(parsed.protocol)) return null;
+    // An e-mail address has no host: rebuilding it below made `mailto://`.
+    if (parsed.protocol === 'mailto:') return parsed.href;
     return `${parsed.protocol}//${parsed.host}${parsed.pathname}${parsed.search}${parsed.hash}`;
   } catch {
     return null;

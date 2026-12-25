@@ -95,9 +95,10 @@ export async function installNativeBackButton(): Promise<void> {
     if (action === 'confirm-leave-order') {
       // The draft is kept on the phone (see `ticketDraft`), but leaving
       // with unsent items is still worth a question.
-      const ok = window.confirm(
-        i18n.t('order.backLeaveUnsent', { count: unsentCount }),
-      );
+      const { confirm } = await import('../components/ui/confirm');
+      const ok = await confirm({
+        title: i18n.t('order.backLeaveUnsent', { count: unsentCount }),
+      });
       if (ok) window.location.hash = `#${homeRoute}`;
       return;
     }

@@ -29,7 +29,10 @@ function lazyPage<T extends { default: React.ComponentType<any> }>(
 }
 
 const LoginPage = lazyPage(() => import('./app/pages/LoginPage'));
+// Developer-only kit gallery; tree-shaken out of production builds.
+const UiGalleryPage = lazyPage(() => import('./app/pages/UiGalleryPage'));
 import { isKdsApp } from './utils/kdsPairing';
+import { formatDateTimeShort } from '@shared/dateText';
 const AppLayout = lazyPage(() => import('./app/AppLayout'));
 const AdminLayout = lazyPage(() => import('./app/AdminLayout'));
 const ReservationsLayout = lazyPage(() => import('./app/ReservationsLayout'));
@@ -294,15 +297,7 @@ function RequireAuth({ children }: { children: React.ReactElement }) {
                     user.id,
                   );
                   if (r?.ok === false && r?.code === 'SHIFT_REOPEN_BLOCKED') {
-                    const when = (() => {
-                      try {
-                        return new Date(
-                          String(r.reopenAt || ''),
-                        ).toLocaleString();
-                      } catch {
-                        return String(r.reopenAt || '');
-                      }
-                    })();
+                    const when = formatDateTimeShort(r.reopenAt);
                     try {
                       window.dispatchEvent(
                         new CustomEvent('pos:forceLogout', {
@@ -522,6 +517,9 @@ function RequireKdsAccess({ children }: { children: React.ReactElement }) {
 }
 
 export const routes: RouteObject[] = [
+  ...(import.meta.env.DEV
+    ? [{ path: '/ui', element: withSuspense(<UiGalleryPage />) }]
+    : []),
   {
     path: '/',
     // The kitchen display app never shows the waiter Select Staff screen.

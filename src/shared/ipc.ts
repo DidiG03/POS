@@ -1082,7 +1082,14 @@ export interface ApiBackups {
   create(): Promise<{ ok: boolean; file?: string; error?: string }>;
   restore(input: {
     name: string;
-  }): Promise<{ ok: boolean; error?: string; devRestartRequired?: boolean }>;
+    /** Of the till that made the backup, when `needsRecoveryKey` asks for it. */
+    recoveryKey?: string;
+  }): Promise<{
+    ok: boolean;
+    error?: string;
+    needsRecoveryKey?: boolean;
+    devRestartRequired?: boolean;
+  }>;
   /** The last automatic backup, or null (`autoBackup.ts`). */
   autoStatus?(): Promise<{
     at: string;
@@ -1309,6 +1316,8 @@ export interface ApiAdmin {
   listShifts(input?: {
     startIso?: string;
     endIso?: string;
+    /** Only the shifts open now. Older tills ignore it and send them all. */
+    openOnly?: boolean;
   }): Promise<AdminShiftDTO[]>;
   listTicketCounts(input?: { startIso?: string; endIso?: string }): Promise<
     {
@@ -1545,6 +1554,9 @@ export interface FiscalSaleDTO {
   tableLabel: string;
   userName: string;
   total: number;
+  /** Already in `total`, like the discount. Older tills do not send them. */
+  serviceChargeAmount?: number;
+  discountAmount?: number;
   method: string;
   /** PAID, or VOID once a cancellation has been recorded. */
   status: string;
@@ -1983,7 +1995,6 @@ export interface ApiTickets {
       vatRate?: number;
       note?: string;
     };
-    actorRole?: string;
     /** Manager approval, when `requireManagerPinForVoid` is on. */
     approvedByAdminId?: number;
     approvedByAdminName?: string;
@@ -1995,7 +2006,6 @@ export interface ApiTickets {
     area: string;
     tableLabel: string;
     reason?: string;
-    actorRole?: string;
     approvedByAdminId?: number;
     approvedByAdminName?: string;
     approvedByAdminToken?: string;
@@ -2011,7 +2021,9 @@ export interface ApiTickets {
   listPaidTables(input: {
     dateIso: string;
   }): Promise<{ area: string; label: string; paidAt: string }[]>;
-  print(input: PrintTicketInput): Promise<boolean | PrintRejection>;
+  print(
+    input: PrintTicketInput,
+  ): Promise<boolean | PrintRejection | PrintAnswer>;
   /**
    * The payment screen opened. Lets the host connect to the fiscal provider
    * while the tender is entered. Best-effort; never fails the caller.
@@ -2085,6 +2097,15 @@ export interface PrintRejection {
   code?: string;
   error?: string;
   permanent?: boolean;
+}
+
+/** What became of a slip the till took on. */
+export interface PrintAnswer {
+  ok: true;
+  /** Missing while a slow printer is still being tried. */
+  printed?: boolean;
+  /** Not printed yet, but it will be once the printer is back. */
+  queued?: boolean;
 }
 
 export interface PrintTicketInput {
@@ -2212,8 +2233,6 @@ export const TransferTableInputSchema = z.object({
   toLabel: z.string().min(1).optional().nullable(),
   toUserId: z.number().int().positive().optional().nullable(),
   actorUserId: z.number().int().positive(),
-  /** When in cloud mode, actor may not exist in local DB; pass role from session to bypass lookup */
-  actorRole: z.string().optional(),
   idempotencyKey: z.string().min(8).max(200).optional().nullable(),
 });
 export type TransferTableInput = z.infer<typeof TransferTableInputSchema>;

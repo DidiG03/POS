@@ -11,6 +11,7 @@
 
 import { notifyAdminsAndActor } from './adminAlerts';
 import { roundMoney } from '@shared/pricing';
+import { formatDateTimeShort } from '@shared/dateText';
 
 type TicketLine = {
   name?: unknown;
@@ -52,7 +53,7 @@ export function autoVoidAlertMessage(input: {
     .filter(Boolean)
     .join(' ');
   const opened = input.openedAt
-    ? ` (open since ${input.openedAt.toLocaleString()})`
+    ? ` (open since ${formatDateTimeShort(input.openedAt)})`
     : '';
   const waiter = input.waiterName ? `, waiter ${input.waiterName}` : '';
   return (

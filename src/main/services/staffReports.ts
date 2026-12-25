@@ -13,6 +13,7 @@ import { coreServices } from './core';
 import { servingWaiterByOrderToday } from './paidAnalytics';
 import { isTransferredOutNote } from './tableTransfer';
 import { listOccupiedTables } from './tableOccupancy';
+import { settledFigures } from '@shared/salesLedger';
 import { ticketCreatedAtIso } from '@shared/ticketLogItems';
 import {
   effectiveVatRate,
@@ -203,22 +204,18 @@ export async function listMyPaidTickets(
       Boolean(fiscalNivf) ||
       Boolean(fiscalNslf) ||
       String(fiscalStatus || '').toLowerCase() === 'pending';
-    const { net, vat } = sumTicketLinesNetVat(
+    // What the guest paid, split as on the receipt.
+    const { net, vat, total } = settledFigures(
+      {
+        subtotal: sale.subtotal,
+        vatAmount: sale.vatAmount,
+        total: sale.total,
+        serviceChargeAmount,
+        discountAmount,
+      },
       items,
-      paidVatEnabled,
-      paidDefaultVatRate,
+      { vatEnabled: paidVatEnabled, defaultVatRate: paidDefaultVatRate },
     );
-    const goods = net + (paidVatEnabled ? vat : 0);
-    const settledTotal = Number(sale.total);
-    const total =
-      Number.isFinite(settledTotal) && settledTotal > 0
-        ? settledTotal
-        : Math.max(
-            0,
-            goods +
-              (Number.isFinite(serviceChargeAmount) ? serviceChargeAmount : 0) -
-              (Number.isFinite(discountAmount) ? discountAmount : 0),
-          );
     out.push({
       kind: 'PAID',
       // A reprint names the sale; the till prints its own copy of it.
@@ -254,12 +251,28 @@ export async function listMyPaidTickets(
       fiscalWarning,
       items,
       subtotal: net,
-      vat: paidVatEnabled ? vat : 0,
+      vat,
       total,
     });
     if (out.length >= limit) break;
   }
   return out;
+}
+
+/**
+ * A waiter's newest snapshots. The ids come from the index alone: asked for
+ * whole rows in this order, SQLite read every ticket the waiter ever sent.
+ */
+async function newestTicketsOf(userId: number, take: number): Promise<any[]> {
+  const newest: Array<{ id: number | bigint }> = await prisma.$queryRawUnsafe(
+    `SELECT "id" FROM "TicketLog" WHERE "userId" = ? ORDER BY +"id" DESC LIMIT ?`,
+    userId,
+    take,
+  );
+  return prisma.ticketLog.findMany({
+    where: { id: { in: newest.map((r) => Number(r.id)) } },
+    orderBy: { id: 'desc' },
+  });
 }
 
 export async function listMyVoidedTickets(
@@ -271,19 +284,13 @@ export async function listMyVoidedTickets(
 
   const take = Math.min(500, Math.max(limit * 6, 120));
   const [rows, u] = await Promise.all([
-    prisma.ticketLog
-      .findMany({
-        where: { userId },
-        orderBy: { id: 'desc' },
-        take,
-      })
-      .catch((e: unknown) => {
-        // Same as paid tickets: a failure must not look like "none today".
-        console.warn('[reports] voided tickets query failed:', e);
-        throw new Error(
-          `Could not read voided tickets: ${String((e as any)?.message || e)}`,
-        );
-      }),
+    newestTicketsOf(userId, take).catch((e: unknown) => {
+      // Same as paid tickets: a failure must not look like "none today".
+      console.warn('[reports] voided tickets query failed:', e);
+      throw new Error(
+        `Could not read voided tickets: ${String((e as any)?.message || e)}`,
+      );
+    }),
     prisma.user.findUnique({ where: { id: userId } }).catch(() => null),
   ]);
 

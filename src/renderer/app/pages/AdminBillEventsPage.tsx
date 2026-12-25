@@ -1,8 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { BillEventDTO, UserDTO } from '@shared/ipc';
 import { useAdminSessionStore } from '../../stores/adminSession';
 import { reportAppError } from '../../utils/reportAppError';
+import { errorMessage } from '../../utils/errorMessage';
+import { LoadFailed } from '../../components/LoadFailed';
+import { PageSpinner } from '../../components/PageSpinner';
 import { formatMoneyCompact } from '../../utils/format';
 import {
   Button,
@@ -23,6 +26,7 @@ import {
   rangeForPreset,
   type RangePreset,
 } from './billEventsView';
+import { formatDateTimeShort } from '@shared/dateText';
 
 const PAGE = 100;
 
@@ -38,6 +42,8 @@ export default function AdminBillEventsPage() {
   const [loading, setLoading] = useState(false);
   const [currency, setCurrency] = useState('EUR');
   const [open, setOpen] = useState<number | null>(null);
+  /** The list could not be read: not the same as nothing removed. */
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -63,9 +69,13 @@ export default function AdminBillEventsPage() {
 
   const range = useMemo(() => rangeForPreset(preset, new Date()), [preset]);
 
+  // Only the newest request may fill the list: a slow answer for the filter
+  // chosen before would show its rows under this one.
+  const loadGen = useRef(0);
   const load = useCallback(
     async (beforeId: number | null) => {
       if (!me || me.role !== 'ADMIN') return;
+      const gen = ++loadGen.current;
       setLoading(true);
       try {
         const page = await window.api.admin.listBillEvents({
@@ -76,16 +86,24 @@ export default function AdminBillEventsPage() {
           limit: PAGE,
           beforeId,
         });
+        if (gen !== loadGen.current) return;
         const list = Array.isArray(page) ? page : [];
         setRows((prev) => (beforeId ? [...prev, ...list] : list));
         setMore(list.length === PAGE);
+        setError(null);
       } catch (e) {
+        if (gen !== loadGen.current) return;
+        if (!beforeId) {
+          setRows([]);
+          setMore(false);
+          setError(errorMessage(e, t('common.actionFailed')));
+        }
         reportAppError(e, {
           fallback: t('common.actionFailed'),
           key: 'adminBillEvents.load',
         });
       } finally {
-        setLoading(false);
+        if (gen === loadGen.current) setLoading(false);
       }
     },
     [me, range, kind, actor, t],
@@ -169,25 +187,29 @@ export default function AdminBillEventsPage() {
       <section>
         <h2 className="admin-kicker mb-3">
           {t('adminBillEvents.title')}
-          <span className="ml-2 font-normal normal-case tracking-normal text-gray-500">
-            ·{' '}
-            {t('adminBillEvents.summary', {
-              count: rows.length,
-              amount: money(totals.amount),
-            })}
-            {more ? ` ${t('adminBillEvents.andMore')}` : ''}
-          </span>
+          {error || (loading && rows.length === 0) ? null : (
+            <span className="ml-2 font-normal normal-case tracking-normal text-gray-500">
+              ·{' '}
+              {t('adminBillEvents.summary', {
+                count: rows.length,
+                amount: money(totals.amount),
+              })}
+              {more ? ` ${t('adminBillEvents.andMore')}` : ''}
+            </span>
+          )}
         </h2>
-        <p className="mb-3 text-[13px] text-gray-400">
+        <p className="mb-3 text-ui text-gray-400">
           {t('adminBillEvents.help')}
         </p>
-        {rows.length === 0 ? (
+        {error ? (
+          <LoadFailed message={error} onRetry={() => void load(null)} />
+        ) : rows.length === 0 && loading ? (
+          <PageSpinner variant="quiet" message={t('common.loading')} />
+        ) : rows.length === 0 ? (
           <EmptyState
             icon={<IconReceipt />}
             title={t('adminBillEvents.emptyTitle')}
-            description={
-              loading ? t('common.loading') : t('adminBillEvents.emptyBody')
-            }
+            description={t('adminBillEvents.emptyBody')}
           />
         ) : (
           <TableFrame className="rounded-none border-0">
@@ -204,7 +226,6 @@ export default function AdminBillEventsPage() {
               </thead>
               <tbody>
                 {rows.map((r) => {
-                  const when = new Date(r.createdAt);
                   const expanded = open === r.id;
                   const approver =
                     r.approverName ||
@@ -216,17 +237,13 @@ export default function AdminBillEventsPage() {
                       onClick={() => setOpen(expanded ? null : r.id)}
                     >
                       <Td className="whitespace-nowrap tabular text-gray-400">
-                        {when.toLocaleDateString()}{' '}
-                        {when.toLocaleTimeString([], {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
+                        {formatDateTimeShort(r.createdAt)}
                       </Td>
                       <Td>
                         <div className="font-medium text-gray-100">
                           {kindLabel(r.kind)}
                         </div>
-                        <div className="text-[12px] text-gray-400">
+                        <div className="text-xs text-gray-400">
                           {billEventSummary(r, expanded)}
                         </div>
                       </Td>
@@ -239,7 +256,7 @@ export default function AdminBillEventsPage() {
                           : r.actorName ||
                             (r.actorUserId ? `#${r.actorUserId}` : '—')}
                         {r.source === 'phone' ? (
-                          <span className="ml-1 text-[11px] text-gray-500">
+                          <span className="ml-1 text-2xs text-gray-500">
                             {t('adminBillEvents.fromPhone')}
                           </span>
                         ) : null}
@@ -248,7 +265,7 @@ export default function AdminBillEventsPage() {
                         className={
                           approver || NO_APPROVAL_KINDS.has(r.kind)
                             ? ''
-                            : 'text-amber-400'
+                            : 'text-warning'
                         }
                       >
                         {approver ??

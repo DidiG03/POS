@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { clockOutForceAllowed, withShiftLock } from './shiftClock';
 
@@ -13,6 +15,14 @@ describe('withShiftLock', () => {
       });
     await Promise.all([clockIn(), clockIn(), clockIn()]);
     expect(open).toEqual([7]);
+  });
+
+  it('is awaited by the routes, so a failure still gets an answer', () => {
+    // `return withLock(…)` leaves the route's `catch` before the lock fails:
+    // the phone waited for a reply that never came.
+    const api = fs.readFileSync(path.join(__dirname, '../api.ts'), 'utf8');
+    expect(api).toMatch(/return await withShiftLock\(/);
+    expect(api.match(/return with\w*Lock\(/g)).toBeNull();
   });
 });
 

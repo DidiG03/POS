@@ -8,6 +8,13 @@
 export const SQLITE_BUSY_TIMEOUT_MS = 8_000;
 
 /**
+ * The encrypted ledger works on the main thread, so the whole till stands
+ * still while it waits for a lock. It gives up soon, and `withSqliteRetry`
+ * waits without holding anything up.
+ */
+export const SQLITE_ENCRYPTED_BUSY_TIMEOUT_MS = 100;
+
+/**
  * Interactive transactions must outlive `busy_timeout`. Prisma's 5s default
  * expires while SQLite is still waiting, then the next statement hits
  * "Transaction already closed".
@@ -38,7 +45,10 @@ export function isSqliteBusy(err: unknown): boolean {
     message.includes('database is locked') ||
     message.includes('sqlite_busy') ||
     message.includes('sqlite_locked') ||
-    message.includes('database is busy')
+    message.includes('database is busy') ||
+    // A locked encrypted ledger: Prisma's adapter calls it `SocketTimeout`,
+    // a kind Prisma's own engine does not know.
+    message.includes('unknown variant `sockettimeout`')
   ) {
     return true;
   }

@@ -42,7 +42,7 @@ import {
   isFiscalEnabledForUser,
   listWaiterFiscalLog,
   manageWaiterFiscal,
-  waiterFiscalHold,
+  fiscalSettingsForUser,
 } from './waiterFiscal';
 
 const settings = { fiscal: { enabled: true, provider: 'easypos' } };
@@ -71,7 +71,7 @@ beforeEach(() => {
 describe('waiter fiskalizimi switch (QA v0.2.104 #4)', () => {
   it('is on for everyone by default', async () => {
     expect(await isFiscalEnabledForUser(7)).toBe(true);
-    expect(await waiterFiscalHold(settings, 7)).toBeUndefined();
+    expect(await fiscalSettingsForUser(settings, 7)).toBe(settings);
   });
 
   it("refuses the waiter's own PIN: an admin's is needed", async () => {
@@ -134,10 +134,11 @@ describe('waiter fiskalizimi switch (QA v0.2.104 #4)', () => {
       source: 'till',
     });
 
-    // Ana's sales are not sent, but they are not dropped either: held.
-    const hold = await waiterFiscalHold(settings, 7);
-    expect(hold).toMatch(/switched off for this staff member/);
-    expect(await waiterFiscalHold(settings, 8)).toBeUndefined();
+    // Ana's sales are recorded only: no easyPos, no review hold.
+    const forAna = await fiscalSettingsForUser(settings, 7);
+    expect(forAna.fiscal.enabled).toBe(false);
+    expect(forAna.fiscal.provider).toBe('easypos');
+    expect(await fiscalSettingsForUser(settings, 8)).toBe(settings);
     // The venue still fiscalises (the settings are not changed).
     expect(settings.fiscal.enabled).toBe(true);
 
@@ -148,15 +149,14 @@ describe('waiter fiskalizimi switch (QA v0.2.104 #4)', () => {
       source: 'till',
     });
     expect(on).toEqual({ ok: true, enabled: true, changed: true });
-    expect(await waiterFiscalHold(settings, 7)).toBeUndefined();
+    expect(await fiscalSettingsForUser(settings, 7)).toBe(settings);
     expect(await listWaiterFiscalLog()).toHaveLength(2);
   });
 
-  it('holds nothing when the venue does not fiscalise at all', async () => {
+  it('changes nothing when the venue does not fiscalise at all', async () => {
     store.set('fiscal:waiterOff', { userIds: [7] });
-    expect(
-      await waiterFiscalHold({ fiscal: { enabled: false } }, 7),
-    ).toBeUndefined();
+    const off = { fiscal: { enabled: false } };
+    expect(await fiscalSettingsForUser(off, 7)).toBe(off);
   });
 
   it('rejects malformed input', async () => {

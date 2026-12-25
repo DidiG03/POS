@@ -7,6 +7,8 @@ import {
   orderTypeFromArea,
   parsePaidAt,
   saleFiguresFromPayload,
+  settledFigures,
+  settledTotal,
 } from './salesLedger';
 
 const pizza = {
@@ -45,6 +47,53 @@ describe('orderTypeFromArea', () => {
   it('treats the store counter as takeaway', () => {
     expect(orderTypeFromArea('Store')).toBe('TAKEAWAY');
     expect(orderTypeFromArea('Sallon')).toBe('DINE_IN');
+  });
+});
+
+describe('settledTotal', () => {
+  const items = [{ name: 'Pizza', qty: 1, unitPrice: 1200, vatRate: 0.2 }];
+
+  it('prefers the stored total over line math', () => {
+    expect(settledTotal({ total: 1140, discountAmount: 60 }, items)).toBe(1140);
+  });
+
+  it('is the dishes when the row stored no total', () => {
+    expect(settledTotal({ total: null }, items)).toBe(1200);
+    expect(
+      settledTotal({ serviceChargeAmount: 120, discountAmount: 20 }, items),
+    ).toBe(1300);
+  });
+
+  it('is nothing for a bill on the house', () => {
+    expect(settledTotal({ total: 0, discountAmount: 1200 }, items)).toBe(0);
+  });
+});
+
+describe('settledFigures', () => {
+  const items = [{ name: 'Pizza', qty: 1, unitPrice: 1200, vatRate: 0.2 }];
+  const on = { vatEnabled: true, defaultVatRate: 0.2 };
+
+  it('keeps the split stored with the sale', () => {
+    expect(
+      settledFigures({ subtotal: 900, vatAmount: 180, total: 1080 }, items, on),
+    ).toEqual({ net: 900, vat: 180, total: 1080 });
+  });
+
+  it('works out the VAT of what was paid, not of the full price', () => {
+    expect(
+      settledFigures({ total: 1080, discountAmount: 120 }, items, on),
+    ).toEqual({ net: 900, vat: 180, total: 1080 });
+  });
+
+  it('has no VAT on a bill on the house, or with VAT off', () => {
+    expect(
+      settledFigures({ total: 0, discountAmount: 1200 }, items, on),
+    ).toEqual({ net: 0, vat: 0, total: 0 });
+    expect(
+      settledFigures({ subtotal: 900, vatAmount: 180, total: 1080 }, items, {
+        vatEnabled: false,
+      }),
+    ).toEqual({ net: 1080, vat: 0, total: 1080 });
   });
 });
 

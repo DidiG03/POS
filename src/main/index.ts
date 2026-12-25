@@ -79,13 +79,14 @@ import {
   listBillEvents,
   recordBillEvent,
 } from './services/billEvents';
-import { parseOptionalIsoDate } from './services/lanRequestGuards';
 import { repairLocalSchema } from './services/localSchemaRepair';
 import { syncTableAreasToDb } from './services/tableAreasSync';
 import { presentSettingsForClient } from './services/settingsPresent';
 import {
   createMenuItemFromInput,
   listMenuCategoriesForClient,
+  removeMenuCategory,
+  removeMenuItem,
   updateMenuItemFromInput,
 } from './services/menuAdmin';
 import {
@@ -93,6 +94,7 @@ import {
   listLanIpv4Addresses,
 } from './services/lanHost';
 import {
+  bringInBackup,
   createDbBackupNow,
   listDbBackups,
   restoreDbBackup,
@@ -141,6 +143,7 @@ import {
   CreateMenuCategoryInputSchema,
   UpdateMenuCategoryInputSchema,
   TransferTableInputSchema,
+  type PrintRejection,
 } from '@shared/ipc';
 import { categoryIconOrNull } from '@shared/categoryIcon';
 import { salaryFromUser, salaryWriteData } from '@shared/staffSalary';
@@ -179,7 +182,7 @@ import {
 } from './updater';
 import {
   checkForUpdatesFromMenu,
-  setMenuBackupSaver,
+  setMenuBackupActions,
   setupAppMenu,
 } from './services/appMenu';
 import {
@@ -355,6 +358,7 @@ import {
   finalizeShiftAfterClockOut,
   printMyDaySummary,
 } from './services/shiftSummary';
+import { listAdminShifts, shiftListFilter } from './services/shiftList';
 import { enforceAuthoritativePaymentTotals } from './services/paymentTotals';
 import { runPendingMigrations } from './services/migrator';
 import {
@@ -368,13 +372,13 @@ import {
   listFiscalizedSales,
 } from './services/saleCorrection';
 import {
-  buildSalesTrendBuckets,
   fetchPaidSales,
   fetchServedSales,
-  fillTrendPoints,
   getAdminReview,
   sumPaidRevenue,
   topSellingFromSales,
+  venueSalesTrend,
+  waiterSalesTrend,
 } from './services/paidAnalytics';
 import {
   kdsStationListWhere,
@@ -413,7 +417,11 @@ import {
   auditFiscalToggle,
   fiscalEnabledOf,
 } from './services/fiscalToggleAudit';
-import { waiterFiscalHold, manageWaiterFiscal } from './services/waiterFiscal';
+import {
+  fiscalSettingsForUser,
+  manageWaiterFiscal,
+} from './services/waiterFiscal';
+import { isAdminUser, voidIsApproved } from './services/voidApproval';
 import { voidBlockedByOtherOwner } from './services/voidOwnership';
 import {
   createTicketRequest,
@@ -433,6 +441,7 @@ import {
 } from './services/ticketVoid';
 import { asTicketLogItems, ticketCreatedAtIso } from '@shared/ticketLogItems';
 import { splitTableKey } from '@shared/utils/tableKey';
+import { ensureVenueLanguage } from './services/venueLanguage';
 import { installWindowGuards } from './services/windowGuards';
 
 const MAIN_FILE = fileURLToPath(import.meta.url);
@@ -1520,6 +1529,13 @@ async function startHostDatabaseAndServicesOp(): Promise<void> {
   } catch (e) {
     console.warn('[startup] user count failed:', e);
   }
+  await bootStep('host:venueLanguage', () =>
+    ensureVenueLanguage({
+      readSettings: () => coreServices.readSettings(),
+      updateSettings: (patch) => coreServices.updateSettings(patch),
+      countUsers: () => prisma.user.count(),
+    }).catch((e) => console.warn('[startup] venue language failed:', e)),
+  );
   await bootStep('host:occupancyBackfill', () =>
     backfillTableOccupancyFromSyncState().catch((e) =>
       console.warn('[startup] occupancy backfill failed:', e),
@@ -1661,7 +1677,7 @@ async function completeVaultAndBoot(): Promise<void> {
 app.whenReady().then(async () => {
   if (!isPrimaryInstance) return;
   // File → Save Backup To… (the till only; the menu is shared).
-  setMenuBackupSaver((folder) => saveBackupTo(folder));
+  setMenuBackupActions({ saveTo: saveBackupTo, bringIn: bringInBackup });
   installOsResumeRecovery();
   configureHostRuntime({
     getMainWindow: () => mainWindow,
@@ -2135,7 +2151,7 @@ ipcHandle('auth:createUser', async (_e, payload) => {
   );
   const created = await prisma.user.create({
     data: {
-      displayName: input.displayName,
+      displayName: sanitizedDisplayName,
       role: input.role,
       pinHash,
       active: input.active ?? true,
@@ -2493,7 +2509,14 @@ ipcHandle('shifts:listOpen', async (_e) => {
   return open.map((s: { openedById: number }) => s.openedById);
 });
 
-async function readSettings() {
+/**
+ * The settings as a window may see them: the LAN API secret and the fiscal
+ * token are left out. Only for answers to a window. Anything that prints,
+ * files or saves needs `coreServices.readSettings()`: a cash declaration
+ * made with this copy had no token to send, and saving it back erased both
+ * secrets.
+ */
+async function readClientSettings() {
   const base = await coreServices.readSettings();
   return presentSettingsForClient(base as Record<string, any>, {
     includePairingCode: true,
@@ -2503,7 +2526,7 @@ async function readSettings() {
 ipcHandle('settings:get', async (_e) => {
   if (isSqliteLocked()) return withLicenseEdition({});
   const settings = withLicenseEdition({
-    ...((await readSettings()) as Record<string, unknown>),
+    ...((await readClientSettings()) as Record<string, unknown>),
   }) as any;
   // This channel is public because every shell reads locale, currency and
   // feature flags before anyone logs in. The pairing code is the one field in
@@ -2540,7 +2563,7 @@ ipcHandle('settings:update', async (_e, input) => {
   if (Array.isArray((input as any).tableAreas)) {
     await syncTableAreasToDb((input as any).tableAreas);
   }
-  const latest = await readSettings();
+  const latest = await readClientSettings();
   try {
     broadcastSettingsChanged(settingsChangeFromHost(latest));
   } catch {
@@ -2556,7 +2579,7 @@ ipcHandle('network:getIps', async () => {
 // Cash declared to the tax service (see `/fiscal/cash-declaration`).
 ipcHandle('fiscal:declareCash', async (_e, input, ctx) => {
   const { declareCash } = await import('./services/fiscal/cashDrawer');
-  return declareCash((await readSettings()) as any, {
+  return declareCash((await coreServices.readSettings()) as any, {
     ...(input || {}),
     actorUserId: ctx?.session?.userId ?? null,
   });
@@ -2607,20 +2630,15 @@ ipcHandle('settings:resolveFiscalReview', async (_e, payload) => {
 });
 
 ipcHandle('settings:setPrinter', async (_e, payload) => {
-  const _ = SetPrinterInputSchema.parse(payload);
-  const current = await readSettings();
-  const merged = { ...current, printer: { ...current.printer, ..._ } } as any;
-  await prisma.syncState.upsert({
-    where: { key: 'settings' },
-    create: { key: 'settings', valueJson: merged },
-    update: { valueJson: merged },
+  await coreServices.updateSettings({
+    printer: SetPrinterInputSchema.parse(payload),
   });
-  return merged;
+  return readClientSettings();
 });
 
 ipcHandle('settings:testPrint', async () => {
   try {
-    const settings = await readSettings();
+    const settings = await coreServices.readSettings();
     const profile = pickActiveReceiptProfile(settings as any);
     if (!profile) return false;
     const r = await testPrintWithProfile(profile, settings as any);
@@ -2651,7 +2669,7 @@ ipcHandle(
       if (!profile || typeof profile !== 'object') {
         return { ok: false, error: 'Missing printer profile.' };
       }
-      const settings = await readSettings();
+      const settings = await coreServices.readSettings();
       return await testPrintWithProfile(profile, settings as any);
     } catch (e: any) {
       return {
@@ -2664,7 +2682,7 @@ ipcHandle(
 
 ipcHandle('settings:testPrintVerbose', async () => {
   try {
-    const settings = await readSettings();
+    const settings = await coreServices.readSettings();
     const profile = pickActiveReceiptProfile(settings as any);
     if (!profile) {
       return { ok: false, error: 'No printer configured' };
@@ -2891,6 +2909,20 @@ ipcHandle('tickets:preparePayment', async (_e, input) => {
   return preparePaymentAnswer(settings, input);
 });
 
+/**
+ * The answer to a slip the till will not print. A bare `false` read as a
+ * hiccup: the window queued the slip and kept asking, and a refused bill
+ * would have printed once the next guests had something on that table.
+ */
+function refusedSlip(
+  area: string,
+  tableLabel: string,
+  why: { code: string; error: string },
+): PrintRejection {
+  console.warn(`[print] ${area} ${tableLabel}: ${why.error}`);
+  return { ok: false, code: why.code, error: why.error, permanent: true };
+}
+
 // Print ticket over ESC/POS
 const ticketsPrintHandler = async (
   _e: any,
@@ -2974,10 +3006,7 @@ const ticketsPrintHandler = async (
       tableLabel,
       meta: (input as any)?.meta,
     });
-    if (slip.kind === 'refuse') {
-      console.warn(`[print] ${area} ${tableLabel}: ${slip.error}`);
-      return false;
-    }
+    if (slip.kind === 'refuse') return refusedSlip(area, tableLabel, slip);
     if (slip.kind === 'print') items = slip.items;
     // A bill prints the table's own unpaid lines, or nothing; only known
     // kinds print at all (`billSlip.ts`).
@@ -2987,12 +3016,10 @@ const ticketsPrintHandler = async (
       meta: (input as any)?.meta,
       items,
     });
-    if (bill.kind === 'refuse') {
-      console.warn(`[print] ${area} ${tableLabel}: ${bill.error}`);
-      return false;
-    }
+    if (bill.kind === 'refuse') return refusedSlip(area, tableLabel, bill);
     if (bill.kind === 'print') {
       items = bill.items as any[];
+      input = { ...(input as any), meta: bill.meta };
       await recordBillEvent({
         kind: 'BILL_PRINTED',
         area,
@@ -3010,8 +3037,7 @@ const ticketsPrintHandler = async (
   const kindHint = String((input as any)?.meta?.kind || '').toUpperCase();
 
   const runPrint = async () => {
-    // Use internal settings (includes fiscal auth token). `readSettings()`
-    // strips secrets before sending to the renderer.
+    // Not `readClientSettings()`: filing the sale needs the fiscal token.
     const settings = await coreServices.readSettings();
     let fiscalExtra:
       | { fiscalPending?: boolean; fiscalMessage?: string }
@@ -3048,6 +3074,7 @@ const ticketsPrintHandler = async (
         level: 'warn',
         kind: 'totals',
         message: 'Payment was corrected from the menu and the ticket items.',
+        messageKey: 'printer.msg.totalsCorrected',
         detail: enforcedTotals.mismatch,
         at: Date.now(),
         context: { area, tableLabel, kind: 'PAYMENT' },
@@ -3186,9 +3213,8 @@ const ticketsPrintHandler = async (
       // A second Pay tap for this sitting gets a new docId, so an invoice
       // left behind by an interrupted attempt must be found here.
       // Fiskalizimi can be switched off for one waiter: the sale is then
-      // held as not yet fiscalised (`waiterFiscal.ts`).
-      const fiscalSettings = settings;
-      const waiterHold = await waiterFiscalHold(
+      // recorded only, easyPos not involved (`waiterFiscal.ts`).
+      const fiscalSettings = await fiscalSettingsForUser(
         settings,
         Number(ctx?.session?.userId || 0) || Number(meta?.userId || 0) || null,
       );
@@ -3221,10 +3247,7 @@ const ticketsPrintHandler = async (
         {
           idempotencyKey: idempotencyKey || undefined,
           adoptDocId: sitting.adoptDocId,
-          holdReason: sitting.holdReason ?? waiterHold,
-          ...(!sitting.holdReason && waiterHold
-            ? { holdKind: 'fiscal-off' as const }
-            : {}),
+          holdReason: sitting.holdReason,
         },
       );
       if (outcome.kind === 'needs-review') {
@@ -3339,48 +3362,14 @@ const ticketsPrintHandler = async (
             paymentKey: idempotencyKey,
           });
         }
-        return paymentPrintAccepted(true, closeTable, fiscalExtra);
+        return paymentPrintAccepted({ ok: true }, closeTable, fiscalExtra);
       }
       return true;
     }
 
-    // All the actual ESC/POS dispatch + routing lives in
-    // `printDispatcher.ts`. This handler keeps only the side effects:
-    // notifications + PrintJob history record.
-    const reportDispatchFailure = async (result: DispatchResult) => {
-      if (result.ok) return;
-      const failCount = result.failures;
-      const firstErr = result.firstError ?? null;
-      const c = classifyPrinterError(firstErr);
-      broadcastPrinterEvent({
-        // Payment already passed fiscalization — the till must not look
-        // like the sale failed just because the receipt printer is down.
-        level: kind === 'PAYMENT' ? 'warn' : 'error',
-        kind: c.kind,
-        message:
-          kind === 'PAYMENT'
-            ? 'Payment recorded. Receipt will print when the printer is back.'
-            : c.userMessage,
-        detail: firstErr,
-        at: Date.now(),
-        context: { area, tableLabel, kind, failures: failCount },
-      });
-      try {
-        const uid = Number((payload as any)?.meta?.userId || 0);
-        if (uid) {
-          const msg =
-            failCount > 1
-              ? `${c.userMessage} (${failCount} print jobs failed)`
-              : c.userMessage;
-          await prisma.notification.create({
-            data: { userId: uid, type: 'OTHER' as any, message: msg } as any,
-          });
-        }
-      } catch {
-        // ignore
-      }
-    };
-
+    // Dispatch, routing, retries and telling people about a slip that did
+    // not print all live in `printDispatcher.ts`; this handler keeps the
+    // PrintJob history record.
     /** The receipt job's id when this call created it (not a replay). */
     const persistAudit = async (
       status: 'SENT' | 'FAILED',
@@ -3406,6 +3395,7 @@ const ticketsPrintHandler = async (
           level: 'error',
           kind: 'audit',
           message: 'The receipt record could not be saved.',
+          messageKey: 'printer.msg.receiptNotSaved',
           detail,
           at: Date.now(),
           context: { area, tableLabel, kind },
@@ -3452,9 +3442,8 @@ const ticketsPrintHandler = async (
           settings as any,
           { ...dispatchOpts, skipIfPrinterDown: true },
         );
-        await reportDispatchFailure(result);
         if (!result.ok) await markReceiptPrintFailed(printJobId);
-        return paymentPrintAccepted(result.ok, closeTable, fiscalExtra);
+        return paymentPrintAccepted(result, closeTable, fiscalExtra);
       });
     }
 
@@ -3463,9 +3452,7 @@ const ticketsPrintHandler = async (
     // order sent again prints as a copy (`slipRepeat.ts`).
     await markRepeatedKitchenSlip(payload);
     await persistAudit('SENT');
-    fireDispatchTicket(payload, settings as any, dispatchOpts, (result) => {
-      void reportDispatchFailure(result);
-    });
+    fireDispatchTicket(payload, settings as any, dispatchOpts);
     return true;
   };
 
@@ -3628,12 +3615,7 @@ ipcHandle('menu:updateCategory', async (_e, payload) => {
 ipcHandle('menu:deleteCategory', async (_e, payload) => {
   const id = Number((payload as any)?.id || 0);
   if (!id) return false;
-  await prisma.category
-    .update({ where: { id }, data: { active: false } as any })
-    .catch(() => null);
-  await prisma.menuItem
-    .updateMany({ where: { categoryId: id }, data: { active: false } as any })
-    .catch(() => null);
+  await removeMenuCategory(id);
   return true;
 });
 
@@ -3648,9 +3630,7 @@ ipcHandle('menu:updateItem', async (_e, payload) => {
 ipcHandle('menu:deleteItem', async (_e, payload) => {
   const id = Number((payload as any)?.id || 0);
   if (!id) return false;
-  await prisma.menuItem
-    .update({ where: { id }, data: { active: false } as any })
-    .catch(() => null);
+  await removeMenuItem(id);
   return true;
 });
 
@@ -3658,7 +3638,7 @@ ipcHandle('menu:deleteItem', async (_e, payload) => {
 ipcHandle('admin:getOverview', async (_e) => {
   const todayStart = new Date(new Date().setHours(0, 0, 0, 0));
   const todayEnd = new Date(new Date().setHours(23, 59, 59, 999));
-  const settings = await readSettings().catch(() => ({}));
+  const settings = await coreServices.readSettings().catch(() => ({}));
   const fiscalVatEnabled = isVatEnabledFromSettings(settings);
 
   const [
@@ -3935,12 +3915,13 @@ ipcHandle('backups:create', async () => {
 
 ipcHandle('backups:restore', async (_e, input) => {
   const name = String((input as any)?.name || '');
-  return await restoreDbBackup(name);
+  const recoveryKey = String((input as any)?.recoveryKey || '');
+  return await restoreDbBackup(name, recoveryKey);
 });
 
 async function getEnabledStations(): Promise<string[]> {
   try {
-    const settings: any = await readSettings();
+    const settings: any = await coreServices.readSettings();
     return Array.from(enabledStationsFromSettings(settings));
   } catch {
     return [...ALL_KDS_STATIONS];
@@ -3949,7 +3930,7 @@ async function getEnabledStations(): Promise<string[]> {
 
 async function isKdsMasterEnabled(): Promise<boolean> {
   try {
-    const settings: any = await readSettings();
+    const settings: any = await coreServices.readSettings();
     return kdsMasterEnabledFromSettings(settings);
   } catch {
     return true;
@@ -4439,40 +4420,19 @@ ipcHandle('tickets:voidItem', async (_e, input, ctx) => {
   if (!userId || !area || !tableLabel || !String(item?.lineId ?? '').trim())
     return false;
 
-  // Enforce admin PIN approval for voids if enabled in settings.
-  // In cloud mode, pass actorRole from the renderer since cloud user IDs may not exist locally.
-  const actorRoleHint = String(input?.actorRole || '').trim();
-  let actorIsAdmin = false;
-  try {
-    const settings: any = await readSettings();
-    const requireApproval =
-      settings?.security?.approvals?.requireManagerPinForVoid !== false;
-    const actor = await prisma.user
-      .findUnique({ where: { id: userId } })
-      .catch(() => null);
-    actorIsAdmin =
-      (actor && String((actor as any)?.role || '').toUpperCase() === 'ADMIN') ||
-      (!actor && actorRoleHint.toUpperCase() === 'ADMIN');
-    if (requireApproval && !actorIsAdmin) {
-      if (!approvedByAdminId) return false;
-      // An id on its own proves nothing — every active admin's id is on the
-      // login screen. Require the token `auth:verifyManagerPin` issues, the
-      // same rule the LAN route enforces, or a waiter can void their own
-      // items and pin the approval on a manager who never saw the ticket.
-      if (!isApprovalValidFor(approvedByAdminToken, approvedByAdminId)) {
-        return false;
-      }
-      const approver = await prisma.user
-        .findUnique({ where: { id: approvedByAdminId } })
-        .catch(() => null);
-      const approverIsAdmin =
-        approver &&
-        (approver as any).active !== false &&
-        String((approver as any).role || '').toUpperCase() === 'ADMIN';
-      if (!approverIsAdmin) return false;
-    }
-  } catch {
-    // Fail closed when approvals are on by default.
+  // A role comes from the staff table, never from the screen that asks.
+  const actorIsAdmin = await isAdminUser(userId);
+  const approvalLifts = isApprovalValidFor(
+    approvedByAdminToken,
+    approvedByAdminId,
+  );
+  if (
+    !(await voidIsApproved({
+      actorIsAdmin,
+      approvedByAdminId,
+      approvalValid: approvalLifts,
+    }))
+  ) {
     return false;
   }
 
@@ -4481,13 +4441,8 @@ ipcHandle('tickets:voidItem', async (_e, input, ctx) => {
   // Without this, a stale device could void another waiter's items
   // after the table was transferred away — there's no money loss but
   // it corrupts attribution and bypasses the manager-approval audit
-  // trail. Admin PIN approval still works as the override path.
-  // Only a verified approval may lift the ownership guard; an unbacked
-  // `approvedByAdminId` must not be enough to void another waiter's table.
-  const approvalLifts = isApprovalValidFor(
-    approvedByAdminToken,
-    approvedByAdminId,
-  );
+  // trail. A verified admin PIN approval is the override path; an
+  // unbacked `approvedByAdminId` is not.
   const ownerId =
     actorIsAdmin || approvalLifts
       ? null
@@ -4656,50 +4611,24 @@ ipcHandle('tickets:voidTicket', async (_e, input, ctx) => {
   );
   if (!userId || !area || !tableLabel) return false;
 
-  // Enforce admin PIN approval for voids if enabled in settings.
-  const actorRoleHint = String(input?.actorRole || '').trim();
-  let actorIsAdmin = false;
-  try {
-    const settings: any = await readSettings();
-    const requireApproval =
-      settings?.security?.approvals?.requireManagerPinForVoid !== false;
-    const actor = await prisma.user
-      .findUnique({ where: { id: userId } })
-      .catch(() => null);
-    actorIsAdmin =
-      (actor && String((actor as any)?.role || '').toUpperCase() === 'ADMIN') ||
-      (!actor && actorRoleHint.toUpperCase() === 'ADMIN');
-    if (requireApproval && !actorIsAdmin) {
-      if (!approvedByAdminId) return false;
-      // An id on its own proves nothing — every active admin's id is on the
-      // login screen. Require the token `auth:verifyManagerPin` issues, the
-      // same rule the LAN route enforces, or a waiter can void their own
-      // items and pin the approval on a manager who never saw the ticket.
-      if (!isApprovalValidFor(approvedByAdminToken, approvedByAdminId)) {
-        return false;
-      }
-      const approver = await prisma.user
-        .findUnique({ where: { id: approvedByAdminId } })
-        .catch(() => null);
-      const approverIsAdmin =
-        approver &&
-        (approver as any).active !== false &&
-        String((approver as any).role || '').toUpperCase() === 'ADMIN';
-      if (!approverIsAdmin) return false;
-    }
-  } catch {
+  const actorIsAdmin = await isAdminUser(userId);
+  const approvalLifts = isApprovalValidFor(
+    approvedByAdminToken,
+    approvedByAdminId,
+  );
+  if (
+    !(await voidIsApproved({
+      actorIsAdmin,
+      approvedByAdminId,
+      approvalValid: approvalLifts,
+    }))
+  ) {
     return false;
   }
 
   // Ownership guard — same rule as `tickets:voidItem`. Stops a stale
   // device from wiping out a table that's been transferred away.
   // Scoped to the current session via `getCurrentSessionOwnerId`.
-  // Only a verified approval may lift the ownership guard; an unbacked
-  // `approvedByAdminId` must not be enough to void another waiter's table.
-  const approvalLifts = isApprovalValidFor(
-    approvedByAdminToken,
-    approvedByAdminId,
-  );
   const ownerId =
     actorIsAdmin || approvalLifts
       ? null
@@ -5019,38 +4948,9 @@ ipcHandle('admin:eraseTickets', async (_e, input, ctx) => {
 });
 
 ipcHandle('admin:listShifts', async (_e, input) => {
-  const where: any = {};
-  const start = parseOptionalIsoDate(input?.startIso, 'startIso');
-  const end = parseOptionalIsoDate(input?.endIso, 'endIso');
-  if (!start.ok) throw new Error(start.error);
-  if (!end.ok) throw new Error(end.error);
-  if (start.date || end.date) {
-    where.openedAt = {};
-    if (start.date) where.openedAt.gte = start.date;
-    if (end.date) where.openedAt.lte = end.date;
-  }
-  const rows = await prisma.dayShift
-    .findMany({
-      where,
-      orderBy: { openedAt: 'desc' },
-      include: { openedBy: true, closedBy: true },
-    } as any)
-    .catch(() => []);
-  return rows.map((r: any) => {
-    const end = r.closedAt ? new Date(r.closedAt) : new Date();
-    const start = new Date(r.openedAt);
-    const durationMs = Math.max(0, end.getTime() - start.getTime());
-    const durationHours = Math.round((durationMs / 36e5) * 100) / 100;
-    return {
-      id: r.id,
-      userId: r.openedById,
-      userName: r.openedBy?.displayName ?? `#${r.openedById}`,
-      openedAt: r.openedAt.toISOString(),
-      closedAt: r.closedAt ? new Date(r.closedAt).toISOString() : null,
-      durationHours,
-      isOpen: !r.closedAt,
-    };
-  });
+  const filter = shiftListFilter(input);
+  if (!filter.ok) throw new Error(filter.error);
+  return listAdminShifts(filter.where);
 });
 
 ipcHandle('admin:listNotifications', async (_e, input) => {
@@ -5121,15 +5021,7 @@ ipcHandle('admin:getTopSellingToday', async (_e) => {
 
 // Sales trends (daily/weekly/monthly) from paid Orders
 ipcHandle('admin:getSalesTrends', async (_e, input) => {
-  const range = (input?.range as any) || 'daily';
-  const trendRange =
-    range === 'weekly' || range === 'monthly' ? range : 'daily';
-  const buckets = buildSalesTrendBuckets(trendRange);
-  const sales = await fetchPaidSales({
-    from: buckets[0].from,
-    to: buckets[buckets.length - 1].to,
-  });
-  return { range: trendRange, points: fillTrendPoints(sales, buckets) };
+  return venueSalesTrend(input?.range);
 });
 
 // Waiter-facing reports (per-user)
@@ -5157,7 +5049,7 @@ ipcHandle('admin:getReview', async (_e, input) => {
 ipcHandle('reports:getMyOverview', async (_e, input, ctx) => {
   const userId = resolveActorUserId(ctx, input?.userId);
   if (!userId) return { revenueTodayNet: 0, revenueTodayVat: 0, openOrders: 0 };
-  const settings = await readSettings().catch(() => ({}));
+  const settings = await coreServices.readSettings().catch(() => ({}));
   const fiscalVatEnabled = isVatEnabledFromSettings(settings);
   const start = new Date(new Date().setHours(0, 0, 0, 0));
   const end = new Date();
@@ -5202,17 +5094,7 @@ ipcHandle('reports:getMyTopSellingToday', async (_e, input, ctx) => {
 
 ipcHandle('reports:getMySalesTrends', async (_e, input, ctx) => {
   const userId = resolveActorUserId(ctx, input?.userId);
-  const range = (input?.range as any) || 'daily';
-  const trendRange =
-    range === 'weekly' || range === 'monthly' ? range : 'daily';
-  if (!userId) return { range: trendRange, points: [] } as any;
-  const buckets = buildSalesTrendBuckets(trendRange);
-  const sales = await fetchServedSales({
-    from: buckets[0].from,
-    to: buckets[buckets.length - 1].to,
-    userId,
-  });
-  return { range: trendRange, points: fillTrendPoints(sales, buckets) };
+  return waiterSalesTrend(input?.range, userId);
 });
 // Covers API
 ipcHandle('covers:save', async (_e, { area, label, covers }) => {

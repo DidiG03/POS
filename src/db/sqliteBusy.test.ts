@@ -54,6 +54,16 @@ describe('isSqliteBusy', () => {
           'QueryError(SqliteError { extended_code: 522, message: Some("disk I/O error") })',
       }),
     ).toBe(true);
+    expect(
+      isSqliteBusy({
+        code: 'P2010',
+        meta: {
+          code: 'InvalidArg',
+          message:
+            'unknown variant `SocketTimeout`, expected one of `GenericJs`, `ConnectionClosed`',
+        },
+      }),
+    ).toBe(true);
   });
 });
 

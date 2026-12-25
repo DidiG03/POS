@@ -1,12 +1,15 @@
 import { app } from 'electron';
 import path from 'node:path';
-import Module from 'node:module';
 import fs from 'node:fs';
 import {
   copySqliteGroup,
   resolvePackagedSqliteSource,
 } from './services/packagedSqlite';
-import { effectiveVaultFlag } from './services/devSwitches';
+import {
+  effectiveBillingUrl,
+  effectiveVaultFlag,
+} from './services/devSwitches';
+import { addModuleFolder } from './services/moduleFolder';
 import { isDiskProtectionOff } from './services/vault/protectionOff';
 import { startAppLog } from './services/appLog';
 
@@ -17,11 +20,6 @@ startAppLog('pos');
 if (process.platform === 'win32') {
   app.setAppUserModelId('com.codeorbit.pos');
 }
-
-/** `@types/node` omits this internal resolver hook used after mutating `NODE_PATH`. */
-type ModuleConstructorWithInitPaths = typeof Module & {
-  _initPaths(): void;
-};
 
 /**
  * Electron + Prisma + pnpm packaging fix.
@@ -34,20 +32,9 @@ type ModuleConstructorWithInitPaths = typeof Module & {
 function ensurePrismaModulePath() {
   try {
     if (!app.isPackaged) return;
-    const unpackedNodeModules = path.join(
-      process.resourcesPath,
-      'app.asar.unpacked',
-      'node_modules',
+    addModuleFolder(
+      path.join(process.resourcesPath, 'app.asar.unpacked', 'node_modules'),
     );
-    const current = String(process.env.NODE_PATH || '').trim();
-    const parts = current ? current.split(path.delimiter).filter(Boolean) : [];
-    if (!parts.includes(unpackedNodeModules)) {
-      process.env.NODE_PATH = [unpackedNodeModules, ...parts].join(
-        path.delimiter,
-      );
-      // Recompute Node's global search paths.
-      (Module as ModuleConstructorWithInitPaths)._initPaths();
-    }
   } catch {
     // ignore (best-effort)
   }
@@ -132,10 +119,12 @@ function ensurePackagedDefaults() {
     }
     // Stripe billing API (licence keys): billing-worker/ on Cloudflare
     // Workers. It replaced the Vercel server (pos-billing-theta.vercel.app).
-    if (!String(process.env.POS_BILLING_URL || '').trim()) {
-      process.env.POS_BILLING_URL =
-        'https://onetap-billing.sefridkapllani.workers.dev';
-    }
+    // What the environment says is ignored here (`devSwitches.ts`).
+    process.env.POS_BILLING_URL = effectiveBillingUrl({
+      packaged: true,
+      envValue: process.env.POS_BILLING_URL,
+      released: 'https://onetap-billing.sefridkapllani.workers.dev',
+    });
     // Remote view relay (cloud-relay/, Cloudflare Worker, `npm run deploy`).
     const REMOTE_RELAY_URL =
       'https://onetap-remote-relay.sefridkapllani.workers.dev';

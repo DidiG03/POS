@@ -22,6 +22,7 @@ import {
   allowRateLimit,
   canIssueLicense,
   mapSubStatus,
+  rateLimitAddress,
   shouldUpdatePaymentInsteadOfCheckout,
   type LicenseSubStatus,
 } from '../../server/src/billingGuards';
@@ -95,6 +96,8 @@ const ZERO_DECIMAL = new Set([
   'pyg', 'rwf', 'ugx', 'vnd', 'vuv', 'xaf', 'xof', 'xpf',
 ]);
 const MAX_BODY_BYTES = 32 * 1024;
+/** Emails one address may be sent in an hour, whoever asks for them. */
+const MAX_EMAILS_PER_HOUR = 5;
 
 function formatStripeAmount(unitAmount: number | null | undefined, currency: string): string {
   const cur = String(currency || 'eur').toLowerCase();
@@ -227,11 +230,22 @@ export function createBillingApp(deps: BillingDeps) {
     };
   }
 
-  async function emailKeyIfActive(email: string): Promise<{ sent: true } | { sent: false; reason: 'none' | 'email' }> {
+  /**
+   * False once this address has had its emails for the hour. Asking for one
+   * takes no proof that the address is yours, so anyone could have filled a
+   * customer's inbox.
+   */
+  const mayEmail = (to: string) =>
+    allowRateLimit(`email:${to}`, MAX_EMAILS_PER_HOUR, 60 * 60_000, now());
+
+  async function emailKeyIfActive(
+    email: string,
+  ): Promise<{ sent: true } | { sent: false; reason: 'none' | 'email' | 'limit' }> {
     const customer = await findCustomerByEmail(email);
     if (!customer) return { sent: false, reason: 'none' };
     const info = await licenseInfoForCustomer(customer, email);
     if (!info || info.status !== 'ACTIVE') return { sent: false, reason: 'none' };
+    if (!mayEmail(info.email)) return { sent: false, reason: 'limit' };
     try {
       await deps.sendLicenseKeyEmail({ to: info.email, licenseKey: info.licenseKey });
       return { sent: true };
@@ -270,14 +284,23 @@ export function createBillingApp(deps: BillingDeps) {
     });
 
   const limited = (ip: string, bucket: string, max: number, windowMs: number) =>
-    !allowRateLimit(`${bucket}:${ip}`, max, windowMs, now());
+    !allowRateLimit(`${bucket}:${rateLimitAddress(ip)}`, max, windowMs, now());
+
+  const emailedEnough = () =>
+    json(
+      {
+        error:
+          'We already emailed this address several times. Check the inbox and the spam folder, or try again in an hour.',
+      },
+      429,
+    );
 
   const plans: Handler = async () => {
     try {
       return json(await loadPlans());
-    } catch (e: any) {
+    } catch (e) {
       log('plans', e);
-      return json({ error: String(e?.message || 'Could not load plans') }, 500);
+      return json({ error: 'Could not load plans' }, 500);
     }
   };
 
@@ -292,9 +315,11 @@ export function createBillingApp(deps: BillingDeps) {
         if (info && canIssueLicense(info.status)) {
           const mailed = await emailKeyIfActive(email);
           if (mailed.sent) return json({ alreadyLicensed: true, emailed: true });
+          if (mailed.reason === 'limit') return emailedEnough();
           return json({ error: 'Could not email the license key. Try Already a customer.' }, 500);
         }
         if (info && shouldUpdatePaymentInsteadOfCheckout(info.status)) {
+          if (!mayEmail(info.email)) return emailedEnough();
           const url = await portalUrlForCustomer(existing.id);
           if (!url) return json({ error: 'Could not open billing. Try Already a customer.' }, 500);
           try {
@@ -428,6 +453,7 @@ export function createBillingApp(deps: BillingDeps) {
       if (!email || !email.includes('@')) return json({ error: 'Valid email is required' }, 400);
       const emailed = await emailKeyIfActive(email);
       if (emailed.sent) return json({ sent: true });
+      if (emailed.reason === 'limit') return emailedEnough();
       if (emailed.reason === 'email') {
         return json({ error: 'Could not send the license email. Try again.' }, 500);
       }

@@ -6,7 +6,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createClient, type Client, type InValue } from '@libsql/client';
 
-const db = vi.hoisted(() => ({ client: null as any }));
+const db = vi.hoisted(() => ({ client: null as any, users: [] as any[] }));
 
 vi.mock('@db/client', () => ({
   prisma: {
@@ -19,14 +19,17 @@ vi.mock('@db/client', () => ({
         const ids: number[] = where.id.in;
         const rows = (
           await db.client.execute({
-            sql: `SELECT "itemsJson" FROM "TicketLog" WHERE "id" IN (${ids.map(() => '?').join(',')})`,
+            sql: `SELECT "id", "itemsJson" FROM "TicketLog" WHERE "id" IN (${ids.map(() => '?').join(',')})`,
             args: ids,
           })
         ).rows;
-        return rows.map((r: any) => ({ itemsJson: JSON.parse(r.itemsJson) }));
+        return rows.map((r: any) => ({
+          id: r.id,
+          itemsJson: JSON.parse(r.itemsJson),
+        }));
       },
     },
-    user: { findMany: async () => [] },
+    user: { findMany: async () => db.users },
     dayShift: { findMany: async () => [] },
   },
 }));
@@ -38,13 +41,17 @@ import {
   countVoidedTickets,
   getAdminReview,
   fetchPaidSales,
-  fetchWindows,
+  waiterSalesTrend,
 } from './paidAnalytics';
+import { listAdminTicketCounts } from './adminTickets';
+import { fetchWindows } from './ledgerReads';
 import { adapterDateTimeText } from '@db/datetimeText';
 
 const clients: Client[] = [];
 afterEach(() => {
   for (const c of clients.splice(0)) c.close();
+  db.users = [];
+  vi.useRealTimers();
 });
 
 type DateMode = 'integer' | 'text';
@@ -59,7 +66,8 @@ async function ledger(mode: DateMode) {
     CREATE TABLE "Order" ("id" INTEGER PRIMARY KEY, "status" TEXT NOT NULL, "userId" INTEGER,
       "area" TEXT NOT NULL DEFAULT '', "tableLabel" TEXT NOT NULL DEFAULT '', "covers" INTEGER,
       "closedAt" DATETIME, "createdAt" DATETIME NOT NULL, "subtotal" DECIMAL NOT NULL DEFAULT 0,
-      "vatAmount" DECIMAL NOT NULL DEFAULT 0, "total" DECIMAL NOT NULL DEFAULT 0);
+      "vatAmount" DECIMAL NOT NULL DEFAULT 0, "serviceChargeAmount" DECIMAL NOT NULL DEFAULT 0,
+      "discountAmount" DECIMAL NOT NULL DEFAULT 0, "total" DECIMAL NOT NULL DEFAULT 0);
     CREATE INDEX "Order_status_closedAt_idx" ON "Order"("status", "closedAt");
     CREATE TABLE "OrderItem" ("id" INTEGER PRIMARY KEY, "orderId" INTEGER NOT NULL, "name" TEXT NOT NULL,
       "qty" DECIMAL NOT NULL, "unitPrice" DECIMAL NOT NULL, "categoryName" TEXT,
@@ -88,7 +96,7 @@ async function ledger(mode: DateMode) {
     }) {
       const t = at(o.closedAt, mode);
       await run(
-        `INSERT INTO "Order" VALUES (?, ?, ?, 'Salla', ?, ?, ?, ?, ?, 0, ?)`,
+        `INSERT INTO "Order" VALUES (?, ?, ?, 'Salla', ?, ?, ?, ?, ?, 0, 0, 0, ?)`,
         [
           o.id,
           o.status ?? 'PAID',
@@ -594,6 +602,68 @@ describe.each(['integer', 'text'] as const)(
         ]),
       );
       expect(byWaiter).toEqual({ 7: [1, 500], 6: [1, 200] });
+    });
+
+    it('credits a table left open for two days alike in every view', async () => {
+      vi.useFakeTimers({ now: new Date(2026, 9, 20, 20), toFake: ['Date'] });
+      db.users = [
+        { id: 6, displayName: 'Ben' },
+        { id: 7, displayName: 'Ana' },
+      ];
+      const l = await ledger(mode);
+      const local = (month: number, day: number, hour: number) =>
+        new Date(2026, month - 1, day, hour).toISOString();
+      const leftOpen = async (id: number, from: string, paid: string) => {
+        await l.ticket({
+          id,
+          at: from,
+          items: line,
+          key: k(`T${id}`),
+          table: `T${id}`,
+          userId: 7,
+        });
+        await l.order({
+          id,
+          closedAt: paid,
+          total: 500,
+          userId: 6,
+          table: `T${id}`,
+        });
+      };
+      await leftOpen(1, local(10, 18, 12), local(10, 20, 11));
+      await leftOpen(2, local(9, 29, 22), local(10, 1, 12));
+
+      const today = { from: local(10, 20, 0), to: local(10, 20, 23) };
+      const month = { from: local(10, 1, 0), to: local(10, 31, 23) };
+      for (const [range, sales] of [
+        [today, 1],
+        [month, 2],
+      ] as const) {
+        const review: any = await getAdminReview({
+          currentStartIso: range.from,
+          currentEndIso: range.to,
+          granularity: 'day',
+        } as any);
+        expect(
+          review.waiters.map((w: any) => [w.userId, w.orders, w.revenue]),
+        ).toEqual([[7, sales, 500 * sales]]);
+      }
+      const staff = await listAdminTicketCounts({
+        startIso: today.from,
+        endIso: today.to,
+      });
+      expect(staff.map((u: any) => [u.id, u.paid, u.revenue])).toEqual([
+        [6, 0, 0],
+        [7, 1, 500],
+      ]);
+      const monthly = (await waiterSalesTrend('monthly', 7)).points;
+      expect(monthly.slice(-2).map((p) => [p.orders, p.total])).toEqual([
+        [0, 0],
+        [2, 1000],
+      ]);
+      expect((await waiterSalesTrend('monthly', 6)).points.at(-1)?.orders).toBe(
+        0,
+      );
     });
   },
 );

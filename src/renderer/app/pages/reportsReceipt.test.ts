@@ -51,6 +51,25 @@ describe('reportsReceipt', () => {
     expect(payload?.userName).toBe('Didi');
   });
 
+  it('claims no total when it was given none', () => {
+    // The floor's "Print bill" knows only the lines. It claimed a total of
+    // 0, and the bill said TOTAL 0.00 under dishes worth thousands.
+    const payload = buildReportPrintPayload(
+      {
+        kind: 'ACTIVE',
+        area: 'Salla',
+        tableLabel: 'T7',
+        items: [{ name: 'Patate', qty: 1, unitPrice: 300 }],
+      },
+      { userId: 3 },
+    );
+    expect(payload?.meta).toMatchObject({
+      total: undefined,
+      totalAfter: undefined,
+      totalBefore: undefined,
+    });
+  });
+
   it('builds a payment reprint for a paid sale', () => {
     const payload = buildReportPrintPayload(
       {

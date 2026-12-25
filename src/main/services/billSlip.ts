@@ -9,13 +9,18 @@
  *
  * Now only known kinds print. A bill (`TICKET`, the kind the apps send
  * before payment; no kind at all means the same) is built from the table's
- * own bill on the till — all of its unpaid lines, or one seat's — is
- * marked as not a receipt, and is recorded (`billEvents.ts`) so the Z
- * report and the Voids & discounts screen can show how many bills a table
- * or a waiter printed.
+ * own bill on the till — all of its unpaid lines, or one seat's, and what
+ * the till will charge for them — is marked as not a receipt, and is
+ * recorded (`billEvents.ts`) so the Z report and the Voids & discounts
+ * screen can show how many bills a table or a waiter printed.
  */
+import {
+  computeAuthoritativeTotals,
+  type ServiceChargeConfig,
+} from '@shared/pricing';
 import { asTicketLogItems } from '@shared/ticketLogItems';
 import { lineIdOf, withLineIds } from '@shared/ticketLineIds';
+import { coreServices } from './core';
 import { findLatestTicketLogForCurrentSession } from './tableSession';
 
 /** Kinds a device may ask the till to print. */
@@ -41,8 +46,14 @@ export function slipKindOf(meta: unknown): string {
 export type BillSlipCheck =
   /** Not a bill: the caller's other checks apply. */
   | { kind: 'not-bill' }
-  /** Print these lines, as the till has them. */
-  | { kind: 'print'; items: Record<string, unknown>[]; amount: number }
+  /** Print these lines, as the till has them, under this meta. */
+  | {
+      kind: 'print';
+      items: Record<string, unknown>[];
+      meta: Record<string, unknown>;
+      /** The total on the paper. */
+      amount: number;
+    }
   | { kind: 'refuse'; code: string; error: string };
 
 type Line = Record<string, unknown>;
@@ -73,14 +84,39 @@ export function billSlipLines(
   return unpaid;
 }
 
-export function billSlipAmount(lines: Line[]): number {
-  let sum = 0;
-  for (const l of lines) {
-    const qty = Number(l.qty ?? 1);
-    const price = Number(l.unitPrice ?? 0);
-    if (Number.isFinite(qty) && Number.isFinite(price)) sum += qty * price;
-  }
-  return Math.round(sum * 100) / 100;
+/**
+ * Pure core: what a bill for `lines` prints above and below them. The kind
+ * `TICKET` prints "not a receipt" on top; the figures are what the payment
+ * will charge, the venue's service charge included (taking it off needs the
+ * payment screen). Of the request only who asked and whose seat it is
+ * count: a device's own figures were printed as they came, so the floor's
+ * "Print bill", which sends none, printed a total of 0, and a tampered
+ * phone could put any amount on the paper.
+ */
+export function billSlipMeta(
+  requested: unknown,
+  lines: Line[],
+  serviceCharge?: ServiceChargeConfig | null,
+): Record<string, unknown> & { totalAfter: number } {
+  const { userId, seatLabel } = (requested as Record<string, unknown>) || {};
+  const due = computeAuthoritativeTotals({
+    items: lines,
+    serviceCharge,
+    serviceChargeApplied: true,
+  });
+  return {
+    kind: 'TICKET',
+    userId,
+    seatLabel,
+    ...(due.serviceChargeAmount > 0
+      ? {
+          serviceChargeAmount: due.serviceChargeAmount,
+          serviceChargeMode: serviceCharge?.mode,
+          serviceChargeValue: serviceCharge?.value,
+        }
+      : {}),
+    totalAfter: due.totalDue,
+  };
 }
 
 export async function checkBillSlip(input: {
@@ -122,5 +158,11 @@ export async function checkBillSlip(input: {
       error: NOTHING_TO_BILL_MESSAGE,
     };
   }
-  return { kind: 'print', items: lines, amount: billSlipAmount(lines) };
+  const settings: any = await coreServices.readSettings();
+  const meta = billSlipMeta(
+    input.meta,
+    lines,
+    settings?.preferences?.serviceCharge,
+  );
+  return { kind: 'print', items: lines, meta, amount: meta.totalAfter };
 }

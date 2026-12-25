@@ -36,6 +36,7 @@ import {
   type LinePriceIssue,
 } from './linePricing';
 import { logIgnored } from './logIgnored';
+import { isPaymentReprint } from './paymentSettle';
 
 export interface EnforceTotalsResult {
   /**
@@ -43,7 +44,7 @@ export interface EnforceTotalsResult {
    * replaced by host-computed values.
    */
   payload: any;
-  /** `null` when the ticket is not a payment. */
+  /** `null` when there was nothing to check: not a payment, or a reprint. */
   validation: TotalsValidation | null;
   /** Divergence summary, `null` when the client agreed with us. */
   mismatch: string | null;
@@ -58,11 +59,6 @@ export interface EnforceTotalsResult {
 
 function isPayment(payload: any): boolean {
   return String(payload?.meta?.kind || '').toUpperCase() === 'PAYMENT';
-}
-
-/** A Reports reprint shows a past sale as it was — never repriced. */
-function isReprint(payload: any): boolean {
-  return payload?.meta?.reprint === true;
 }
 
 const MENU_UNAVAILABLE =
@@ -123,14 +119,18 @@ async function recordMismatch(
  * Recompute and substitute the totals on a print payload.
  *
  * Non-payment tickets (kitchen order slips) carry no totals and pass
- * through untouched.
+ * through untouched. So does a reprint: both callers have already put the
+ * till's own stored receipt in place of the request (`receiptReprint.ts`),
+ * and today's settings are not the ones the guest paid under. A copy used
+ * to lose its service charge once the venue changed or dropped the charge,
+ * and the admins got a tampering alert for it.
  */
 export async function enforceAuthoritativePaymentTotals(
   payload: any,
   settings: any,
   source: 'ipc' | 'lan',
 ): Promise<EnforceTotalsResult> {
-  if (!isPayment(payload)) {
+  if (!isPayment(payload) || isPaymentReprint(payload.meta)) {
     return {
       payload,
       validation: null,
@@ -145,19 +145,17 @@ export async function enforceAuthoritativePaymentTotals(
   let items = payload?.items;
   let lineIssues: LinePriceIssue[] = [];
   let lineDetail: string | null = null;
-  if (!isReprint(payload)) {
-    const repriced = await repriceLinesFromMenu({
-      items,
-      area: String(payload?.area || ''),
-      tableLabel: String(payload?.tableLabel || ''),
-    });
-    if (repriced) {
-      items = repriced.items;
-      lineIssues = repriced.issues;
-      lineDetail = describeLineIssues(lineIssues);
-    } else {
-      lineDetail = MENU_UNAVAILABLE;
-    }
+  const repriced = await repriceLinesFromMenu({
+    items,
+    area: String(payload?.area || ''),
+    tableLabel: String(payload?.tableLabel || ''),
+  });
+  if (repriced) {
+    items = repriced.items;
+    lineIssues = repriced.issues;
+    lineDetail = describeLineIssues(lineIssues);
+  } else {
+    lineDetail = MENU_UNAVAILABLE;
   }
 
   const validation = validatePaymentTotals(items, meta, {

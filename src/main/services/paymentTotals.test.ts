@@ -110,6 +110,34 @@ describe('enforceAuthoritativePaymentTotals', () => {
     expect(notifications).toHaveLength(0);
   });
 
+  it('prints a copy as it was paid after the venue changed its service charge', async () => {
+    // Paid with 10% service; the charge has been switched off since.
+    const receipt = payment(
+      [{ sku: 'ESP', name: 'Espresso', qty: 2, unitPrice: 100, vatRate: 0.2 }],
+      {
+        reprint: true,
+        baseTotal: 200,
+        serviceChargeApplied: true,
+        serviceChargeAmount: 20,
+        totalBefore: 220,
+        totalAfter: 220,
+      },
+    );
+    for (const serviceCharge of [
+      { enabled: false, mode: 'PERCENT', value: 0 },
+      { enabled: true, mode: 'PERCENT', value: 15 },
+    ]) {
+      const r = await enforceAuthoritativePaymentTotals(
+        receipt,
+        { ...settings, preferences: { serviceCharge } },
+        'lan',
+      );
+      expect(r.payload).toBe(receipt);
+      expect(r.mismatch).toBeNull();
+    }
+    expect(notifications).toHaveLength(0);
+  });
+
   it('takes the payment on the client lines but says so when the menu is unreadable', async () => {
     const { prisma } = await import('@db/client');
     vi.mocked(prisma.menuItem.findMany).mockRejectedValueOnce(

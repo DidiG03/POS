@@ -59,15 +59,15 @@ export function PosHostPicker({
                 )}
               >
                 <span className="min-w-0">
-                  <span className="block truncate text-[15px] font-medium text-[color:var(--pos-fg)]">
+                  <span className="block truncate text-md font-medium text-[color:var(--pos-fg)]">
                     {h.name}
                   </span>
-                  <span className="mt-0.5 block font-mono text-[12px] text-[color:var(--pos-fg-muted)]">
+                  <span className="mt-0.5 block font-mono text-xs text-[color:var(--pos-fg-muted)]">
                     {h.host}
                     {port !== 3333 ? `:${port}` : ''}
                   </span>
                   {busy ? (
-                    <span className="mt-0.5 block text-[12px] text-[color:var(--pos-fg-muted)]">
+                    <span className="mt-0.5 block text-xs text-[color:var(--pos-fg-muted)]">
                       {labels.scanning}
                     </span>
                   ) : null}

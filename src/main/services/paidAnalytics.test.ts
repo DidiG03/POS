@@ -273,9 +273,9 @@ describe('topSellingFromSales / fillTrendPoints', () => {
     const to = new Date('2026-09-05T23:59:59.999');
     const points = fillTrendPoints(
       [sale({ closedAt: day, total: 1200 })],
-      [{ label: '09/05', from, to }],
+      [{ label: '05.09', from, to }],
     );
-    expect(points[0]).toEqual({ label: '09/05', total: 1200, orders: 1 });
+    expect(points[0]).toEqual({ label: '05.09', total: 1200, orders: 1 });
   });
 });
 
@@ -288,9 +288,9 @@ describe('buildSalesTrendBuckets across the spring clock change', () => {
     try {
       const { buildSalesTrendBuckets } = await import('./paidAnalytics');
       const days = buildSalesTrendBuckets('daily').map((b) => b.label);
-      expect(days[0]).toBe('03/23');
-      expect(days).toContain('03/29');
-      expect(days[13]).toBe('04/05');
+      expect(days[0]).toBe('23.03');
+      expect(days).toContain('29.03');
+      expect(days[13]).toBe('05.04');
       expect(new Set(days).size).toBe(14);
     } finally {
       vi.useRealTimers();

@@ -10,25 +10,11 @@ vi.mock('./core', () => ({
 }));
 
 import {
-  adminTicketRevenueAmount,
   matchOrdersToTicketRows,
   paidSalesNotOnTickets,
   resolveAdminTicketStatus,
   staffSittings,
-  unionTicketLogsById,
 } from './adminTickets';
-
-describe('unionTicketLogsById', () => {
-  it('keeps rows the raw date query missed', () => {
-    const raw = [{ id: 50, tableLabel: 'T15' }];
-    const js = [
-      { id: 50, tableLabel: 'T15' },
-      { id: 40, tableLabel: 'T8' },
-      { id: 30, tableLabel: 'T3' },
-    ];
-    expect(unionTicketLogsById(raw, js).map((r) => r.id)).toEqual([50, 40, 30]);
-  });
-});
 
 describe('resolveAdminTicketStatus', () => {
   it('never marks an unmatched closed sitting as PAID', () => {
@@ -49,30 +35,6 @@ describe('resolveAdminTicketStatus', () => {
         isPaid: true,
       }),
     ).toBe('PAID');
-  });
-});
-
-describe('adminTicketRevenueAmount', () => {
-  it('prefers the settled Order total over kitchen line math', () => {
-    expect(
-      adminTicketRevenueAmount({
-        settledTotal: 1140,
-        liveItems: [{ name: 'Pizza', qty: 1, unitPrice: 1200, vatRate: 0.2 }],
-        vatEnabled: true,
-        defaultVatRate: 0.2,
-      }),
-    ).toBe(1140);
-  });
-
-  it('falls back to VAT-inclusive goods when no settled total', () => {
-    expect(
-      adminTicketRevenueAmount({
-        settledTotal: null,
-        liveItems: [{ name: 'Pizza', qty: 1, unitPrice: 1200, vatRate: 0.2 }],
-        vatEnabled: true,
-        defaultVatRate: 0.2,
-      }),
-    ).toBe(1200);
   });
 });
 
@@ -266,6 +228,27 @@ describe('matchOrdersToTicketRows pairing', () => {
     const got = matchOrdersToTicketRows(
       [sit(1, 10), sit(2, 19)],
       [pay(90, 20.5)],
+    );
+    expect([...got.orderIdByTicketId]).toEqual([[2, 90]]);
+  });
+
+  it('does not reach back to a table abandoned longer ago than a sitting lasts', () => {
+    // Sent at 10:00 and never paid; the table is paid once more a month later
+    // (the second half of a split bill, or a sale with no ticket).
+    const later = 30 * 24;
+    expect(
+      matchOrdersToTicketRows([sit(1, 10)], [pay(90, later)]).orderIdByTicketId
+        .size,
+    ).toBe(0);
+    // A long tab, paid two days on, is still that waiter's.
+    expect(
+      matchOrdersToTicketRows([sit(1, 10)], [pay(90, 58)]).orderIdByTicketId
+        .size,
+    ).toBe(1);
+    // The next guests on that table still get their own payment.
+    const got = matchOrdersToTicketRows(
+      [sit(1, 10), sit(2, later)],
+      [pay(90, later + 1), pay(91, later + 1.1)],
     );
     expect([...got.orderIdByTicketId]).toEqual([[2, 90]]);
   });

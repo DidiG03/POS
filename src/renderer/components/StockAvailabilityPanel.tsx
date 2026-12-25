@@ -18,6 +18,7 @@ import {
   ItemCostModal,
   marginClassName,
 } from './ItemCostFields';
+import { EmptyState } from './ui/Surface';
 
 export type StockLevel = 'OK' | 'LOW' | 'OUT';
 
@@ -199,7 +200,7 @@ export function StockAvailabilityPanel({
         <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2">
           {trackInventory ? (
             <Select
-              className="w-auto shrink-0 text-[12px]"
+              className="w-auto shrink-0 text-xs"
               value={filter}
               onChange={(e) => setFilter(e.target.value as StockFilter)}
               disabled={disabled}
@@ -254,8 +255,8 @@ export function StockAvailabilityPanel({
           <tbody>
             {rows.length === 0 ? (
               <tr>
-                <td colSpan={colSpan} className="text-gray-500">
-                  {t('stockPanel.noItemsMatch')}
+                <td colSpan={colSpan}>
+                  <EmptyState compact title={t('stockPanel.noItemsMatch')} />
                 </td>
               </tr>
             ) : (
@@ -279,7 +280,7 @@ export function StockAvailabilityPanel({
                       <div className="max-w-[200px] truncate font-medium sm:max-w-xs">
                         {row.name}
                       </div>
-                      <div className="truncate font-mono text-[11px] text-gray-500">
+                      <div className="truncate font-mono text-2xs text-gray-500">
                         {row.sku}
                       </div>
                     </td>
@@ -297,7 +298,7 @@ export function StockAvailabilityPanel({
                         disabled={
                           disabled || (!trackInventory && level !== 'LOW')
                         }
-                        className="w-full text-[12px]"
+                        className="w-full text-xs"
                         value={
                           trackInventory
                             ? qtyStr
@@ -355,7 +356,7 @@ export function StockAvailabilityPanel({
                             min={1}
                             step={1}
                             disabled={disabled}
-                            className="min-w-0 flex-1 text-[12px]"
+                            className="min-w-0 flex-1 text-xs"
                             value={receiveStr}
                             placeholder="1"
                             title={t('stockPanel.receiveTitle')}
@@ -427,7 +428,7 @@ export function StockAvailabilityPanel({
                         </Badge>
                       ) : (
                         <Select
-                          className="w-full text-[12px]"
+                          className="w-full text-xs"
                           value={level}
                           disabled={disabled}
                           onChange={(e) => {
@@ -523,15 +524,15 @@ function CostCells({
     n == null ? '—' : formatCostMoney(n, currency);
   return (
     <>
-      <td className="align-middle text-[12px] tabular-nums">
+      <td className="align-middle text-xs tabular-nums">
         {money(figures.cost)}
       </td>
-      <td className="hidden align-middle text-[12px] tabular-nums md:table-cell">
+      <td className="hidden align-middle text-xs tabular-nums md:table-cell">
         {formatCostMoney(Number(row.price || 0), currency)}
       </td>
       <td
         className={cn(
-          'align-middle text-[12px] font-medium tabular-nums',
+          'align-middle text-xs font-medium tabular-nums',
           marginClassName(figures.marginPct, figures.profit),
         )}
       >

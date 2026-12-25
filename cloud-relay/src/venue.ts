@@ -19,7 +19,9 @@ import {
   deviceFromHeader,
   pushVerdict,
   removedDevices,
+  roomForSocket,
   tillOnline,
+  type SocketTag,
   type VenueMeta,
 } from './relayState';
 import { TILL_LICENSE_HEADER, json } from './http';
@@ -34,13 +36,6 @@ import { sha256B64url } from '../../src/shared/remoteView';
 const BILLING_ASK_GAP_MS = 10_000;
 /** …and this many per venue per minute, whatever keys arrive. */
 const BILLING_ASKS_PER_MINUTE = 20;
-
-/** Sockets one venue may hold open (all devices together). */
-const MAX_SOCKETS = 40;
-
-interface SocketTag {
-  deviceId: string | null;
-}
 
 export class VenueRelay extends DurableObject<{
   BILLING_URL: string;
@@ -68,7 +63,8 @@ export class VenueRelay extends DurableObject<{
     const hash = await sha256B64url(key);
     const storeKey = `lic:${hash}`;
     const now = Date.now();
-    const stored = (await this.ctx.storage.get<StoredVerdict>(storeKey)) ?? null;
+    const stored =
+      (await this.ctx.storage.get<StoredVerdict>(storeKey)) ?? null;
     const d = await licenceDecision({
       stored,
       badUntil: this.badLicenceUntil.get(hash) ?? 0,
@@ -79,7 +75,9 @@ export class VenueRelay extends DurableObject<{
         return await askBilling(
           this.env.BILLING_URL,
           key,
-          billing ? (input, init) => billing.fetch(input as string, init) : fetch,
+          billing
+            ? (input, init) => billing.fetch(input as string, init)
+            : fetch,
         );
       },
     });
@@ -223,13 +221,21 @@ export class VenueRelay extends DurableObject<{
     if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
       return json({ error: 'Expected a WebSocket' }, 426);
     }
-    if (this.ctx.getWebSockets().length >= MAX_SOCKETS) {
-      return json({ error: 'Too many viewers' }, 429);
-    }
+    const now = Date.now();
+    const sockets = this.ctx.getWebSockets();
+    const room = roomForSocket(
+      sockets.map((ws) => ws.deserializeAttachment() as SocketTag | null),
+      now,
+    );
+    if (room.full) return json({ error: 'Too many viewers' }, 429);
+    for (const i of room.close) closeSocket(sockets[i], 4001, 'not signed in');
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
     this.ctx.acceptWebSocket(server);
-    server.serializeAttachment({ deviceId: null } satisfies SocketTag);
+    server.serializeAttachment({
+      deviceId: null,
+      openedMs: now,
+    } satisfies SocketTag);
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -275,11 +281,7 @@ export class VenueRelay extends DurableObject<{
   }
 
   async webSocketClose(ws: WebSocket, code: number) {
-    try {
-      ws.close(code === 1005 ? 1000 : code, 'closing');
-    } catch {
-      // already closed
-    }
+    closeSocket(ws, code === 1005 ? 1000 : code, 'closing');
   }
 
   private status(meta: VenueMeta, now: number): RemoteRelayMessage {
@@ -296,5 +298,14 @@ export class VenueRelay extends DurableObject<{
     } catch {
       // socket went away; the runtime cleans it up
     }
+  }
+}
+
+/** Close a socket that may already be gone. */
+function closeSocket(ws: WebSocket, code: number, reason: string): void {
+  try {
+    ws.close(code, reason);
+  } catch {
+    // already closed
   }
 }

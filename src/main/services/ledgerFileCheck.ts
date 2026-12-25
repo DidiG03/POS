@@ -31,13 +31,25 @@ export type LedgerFileVerdict =
       detail: string;
     };
 
-function removeSidecars(file: string): void {
-  // Opening a WAL-mode file leaves these beside it.
-  for (const side of [`${file}-wal`, `${file}-shm`]) {
-    try {
-      fs.unlinkSync(side);
-    } catch {
-      // not there
+/**
+ * Read a finished ledger file where it lies. Opening a WAL-mode file leaves
+ * a `-wal` and a `-shm` beside it; they go again, unless they were there.
+ */
+export async function leavingNoSidecars<T>(
+  file: string,
+  read: () => Promise<T>,
+): Promise<T> {
+  const sidecars = [`${file}-wal`, `${file}-shm`];
+  const hadSome = sidecars.some((side) => fs.existsSync(side));
+  try {
+    return await read();
+  } finally {
+    for (const side of hadSome ? [] : sidecars) {
+      try {
+        fs.unlinkSync(side);
+      } catch {
+        // not there
+      }
     }
   }
 }
@@ -84,36 +96,37 @@ export async function checkLedgerFile(
     };
   }
   const key = encrypted ? (encryptionKey ?? undefined) : undefined;
-  const hadSidecars =
-    fs.existsSync(`${file}-wal`) || fs.existsSync(`${file}-shm`);
+  return leavingNoSidecars(file, () => readThrough(file, key));
+}
+
+async function readThrough(
+  file: string,
+  key?: string,
+): Promise<LedgerFileVerdict> {
+  let problems: string[];
   try {
-    let problems: string[];
-    try {
-      problems = await sqliteIntegrityCheck(file, key);
-    } catch (e) {
-      return {
-        ok: false,
-        reason: 'unreadable',
-        detail: `The file could not be read as a ledger (${String((e as { message?: unknown })?.message || e).slice(0, 160)}).`,
-      };
-    }
-    const bad = problems.filter((p) => p && p.toLowerCase() !== 'ok');
-    if (bad.length > 0) {
-      return {
-        ok: false,
-        reason: 'damaged',
-        detail: `The file is damaged: ${bad.slice(0, 3).join('; ').slice(0, 300)}`,
-      };
-    }
-    if (!(await hasStaffTable(file, key).catch(() => false))) {
-      return {
-        ok: false,
-        reason: 'not-a-ledger',
-        detail: 'The file is not a OneTap ledger.',
-      };
-    }
-    return { ok: true };
-  } finally {
-    if (!hadSidecars) removeSidecars(file);
+    problems = await sqliteIntegrityCheck(file, key);
+  } catch (e) {
+    return {
+      ok: false,
+      reason: 'unreadable',
+      detail: `The file could not be read as a ledger (${String((e as { message?: unknown })?.message || e).slice(0, 160)}).`,
+    };
   }
+  const bad = problems.filter((p) => p && p.toLowerCase() !== 'ok');
+  if (bad.length > 0) {
+    return {
+      ok: false,
+      reason: 'damaged',
+      detail: `The file is damaged: ${bad.slice(0, 3).join('; ').slice(0, 300)}`,
+    };
+  }
+  if (!(await hasStaffTable(file, key).catch(() => false))) {
+    return {
+      ok: false,
+      reason: 'not-a-ledger',
+      detail: 'The file is not a OneTap ledger.',
+    };
+  }
+  return { ok: true };
 }

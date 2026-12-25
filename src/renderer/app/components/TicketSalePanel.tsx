@@ -11,6 +11,8 @@ import { FiscalVerifyQr } from '../../components/FiscalVerifyQr';
 import { Badge, Button, Field, Input } from '../../components/ui';
 import { toast } from '../../stores/toasts';
 import { useLicenseCapabilities } from '../../stores/licenseCapabilities';
+import { errorMessage } from '../../utils/errorMessage';
+import { formatDateTimeShort } from '@shared/dateText';
 
 /** Always two decimals: rounding to whole units showed a 12.50 void as 13. */
 const formatAmount = makeFormatAmount();
@@ -51,7 +53,7 @@ export function TicketSalePanel({
 
   if (!sale) {
     return (
-      <p className="text-[12px] leading-relaxed text-gray-400">
+      <p className="text-xs leading-relaxed text-gray-400">
         {t('fiscal.salesNoOrder')}
       </p>
     );
@@ -112,7 +114,7 @@ export function TicketSalePanel({
       resetForm();
       onCorrected?.();
     } catch (e: any) {
-      toast.error(String(e?.message || t('fiscal.salesFailed', { error: '' })));
+      toast.error(errorMessage(e, t('fiscal.salesFailed', { error: '' })));
     } finally {
       setBusy(false);
       setPin('');
@@ -120,7 +122,7 @@ export function TicketSalePanel({
   };
 
   return (
-    <div className="space-y-3 text-[12px]">
+    <div className="space-y-3 text-xs">
       <p className="leading-relaxed text-gray-400">
         {shopVoid ? t('fiscal.shopVoidHelp') : t('fiscal.salesHelp')}
       </p>
@@ -135,7 +137,7 @@ export function TicketSalePanel({
         <div>
           <dt className="text-gray-500">{t('fiscal.salesClosed')}</dt>
           <dd className="tabular text-gray-200">
-            {sale.closedAt ? new Date(sale.closedAt).toLocaleString() : '—'}
+            {formatDateTimeShort(sale.closedAt) || '—'}
           </dd>
         </div>
         {sale.method ? (
@@ -198,7 +200,7 @@ export function TicketSalePanel({
       {voided ? <Badge tone="danger">{t('fiscal.salesVoided')}</Badge> : null}
 
       {voided && (sale.fiscalNslf || sale.fiscalNivf) && !cancelFiled ? (
-        <p className="text-[12px] leading-relaxed text-gray-400">
+        <p className="text-xs leading-relaxed text-gray-400">
           {t('fiscal.salesVerifyCancelPending')}
         </p>
       ) : null}
@@ -222,7 +224,7 @@ export function TicketSalePanel({
           openLabel={t('fiscal.salesOpenOfficial')}
         />
       ) : sale.fiscalNslf || sale.fiscalNivf ? (
-        <p className="text-[12px] leading-relaxed text-gray-400">
+        <p className="text-xs leading-relaxed text-gray-400">
           {t('fiscal.salesVerifyNeedsNipt')}
         </p>
       ) : null}

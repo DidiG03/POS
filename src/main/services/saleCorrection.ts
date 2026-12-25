@@ -57,6 +57,7 @@ import {
 import { docIdFromKey, newDocId } from './fiscal/docId';
 import { mapPaymentMethod } from './fiscal/paymentMethod';
 import { roundMoney } from '@shared/pricing';
+import { settledTotal } from '@shared/salesLedger';
 import {
   planSaleCorrection,
   type SaleCorrectionError,
@@ -76,6 +77,9 @@ export type FiscalSaleRow = {
   tableLabel: string;
   userName: string;
   total: number;
+  /** Already in `total`, like the discount. */
+  serviceChargeAmount: number;
+  discountAmount: number;
   method: string;
   status: string;
   fiscalNslf: string | null;
@@ -162,13 +166,22 @@ export function mapOrderToFiscalSaleRow(
   options?: { tin?: string | null },
 ): FiscalSaleRow {
   const payment = Array.isArray(row?.payments) ? row.payments[0] : null;
+  const items = (Array.isArray(row.items) ? row.items : []).map((it: any) => ({
+    id: Number(it.id),
+    name: String(it.name || 'Item'),
+    qty: num(it.qty),
+    unitPrice: num(it.unitPrice),
+    voided: it.voidedAt != null,
+  }));
   return {
     orderId: Number(row.id),
     closedAt: iso(row.closedAt),
     area: String(row.area || ''),
     tableLabel: String(row.tableLabel || ''),
     userName: String(row.userName || ''),
-    total: num(row.total),
+    total: settledTotal(row, items),
+    serviceChargeAmount: num(row.serviceChargeAmount),
+    discountAmount: num(row.discountAmount),
     method: String(payment?.method || ''),
     status: String(row.status || ''),
     fiscalNslf: String(payment?.fiscalNslf || '').trim() || null,
@@ -181,13 +194,7 @@ export function mapOrderToFiscalSaleRow(
     fiscalPending:
       paymentMeta(payment).fiscalEnabled === true &&
       !String(payment?.fiscalNivf || '').trim(),
-    items: (Array.isArray(row.items) ? row.items : []).map((it: any) => ({
-      id: Number(it.id),
-      name: String(it.name || 'Item'),
-      qty: num(it.qty),
-      unitPrice: num(it.unitPrice),
-      voided: it.voidedAt != null,
-    })),
+    items,
     corrections: (Array.isArray(row.corrections) ? row.corrections : []).map(
       (c: any) => ({
         id: Number(c.id),

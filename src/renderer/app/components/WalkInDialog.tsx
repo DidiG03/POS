@@ -3,7 +3,9 @@ import { useTranslation } from 'react-i18next';
 import type { ReservationDTO } from '@shared/ipc';
 import { DEFAULT_RESERVATION_DURATION_MIN } from '@shared/reservationDuration';
 import { ReservationDurationPicker } from './ReservationDurationPicker';
-import { IconClose } from '../../components/icons';
+import { Button } from '../../components/ui/Button';
+import { Modal } from '../../components/ui/Modal';
+import { errorMessage } from '../../utils/errorMessage';
 
 export type WalkInDialogProps = {
   open: boolean;
@@ -21,16 +23,6 @@ export type WalkInDialogProps = {
 };
 
 const QUICK_PARTY: number[] = [1, 2, 3, 4, 5, 6, 8];
-
-// Strip Electron's ipcRenderer error wrapper so the user sees the real text.
-function cleanIpcMessage(e: any, fallback: string): string {
-  const raw = String(e?.message || e || '').trim();
-  if (!raw) return fallback;
-  const m = raw.match(
-    /Error invoking remote method '[^']+':\s*(?:Error:\s*)?(.*)$/s,
-  );
-  return (m ? m[1] : raw).trim() || fallback;
-}
 
 function naturalSort(a: string, b: string): number {
   const an = Number((a.match(/\d+/) || ['0'])[0]);
@@ -121,7 +113,7 @@ export default function WalkInDialog({
       onSeated(r);
       onClose();
     } catch (e) {
-      const raw = cleanIpcMessage(e, t('reservations.somethingWrong'));
+      const raw = errorMessage(e, t('reservations.somethingWrong'));
       if (/open ticket/i.test(raw) || /TABLE_OPEN_TICKET/i.test(raw)) {
         setError(
           t('reservations.tableOpenTicketConflict', {
@@ -137,166 +129,137 @@ export default function WalkInDialog({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 sm:p-4"
-      onClick={onClose}
-    >
-      <div
-        className="w-full sm:max-w-md max-h-[92dvh] sm:max-h-[90vh] bg-gray-800 border border-gray-700 sm:rounded-lg rounded-t-2xl shadow-2xl flex flex-col"
-        onClick={(e) => e.stopPropagation()}
-        style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
-      >
-        <div className="flex items-center justify-between p-4 border-b border-gray-700">
-          <div className="min-w-0">
-            <div className="text-xs uppercase tracking-wide opacity-70 truncate">
-              {area}
-            </div>
-            <div className="text-lg font-semibold">
-              {t('reservations.seatWalkIn')}
-            </div>
-          </div>
-          <button
-            type="button"
-            className="px-3 py-2 rounded hover:bg-gray-700 text-lg leading-none"
-            onClick={onClose}
-            title={t('common.close')}
-            aria-label={t('common.close')}
-          >
-            <IconClose />
-          </button>
-        </div>
-
-        <div className="flex-1 overflow-y-auto p-4 space-y-3">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <label className="block">
-              <div className="text-xs opacity-70 mb-1">
-                {t('reservations.nameOptional')}
-              </div>
-              <input
-                type="text"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                className="w-full bg-gray-900 border border-gray-700 rounded px-3 py-2 text-base"
-                placeholder={t('reservations.walkInDefault')}
-              />
-            </label>
-            <label className="block">
-              <div className="text-xs opacity-70 mb-1">
-                {t('reservations.phoneOptional')}
-              </div>
-              <input
-                type="tel"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                className="w-full bg-gray-900 border border-gray-700 rounded px-3 py-2 text-base"
-                placeholder="+355 ..."
-                inputMode="tel"
-              />
-            </label>
-          </div>
-
-          <div>
-            <div className="text-xs opacity-70 mb-1">
-              {t('reservations.partySize')}
-            </div>
-            <div className="flex items-center gap-1.5 flex-wrap">
-              {QUICK_PARTY.map((n) => (
-                <button
-                  key={n}
-                  type="button"
-                  onClick={() => setPartySize(n)}
-                  className={`size-11 rounded text-base ${
-                    partySize === n
-                      ? 'bg-blue-600'
-                      : 'bg-gray-700 hover:bg-gray-600'
-                  }`}
-                >
-                  {n}
-                </button>
-              ))}
-              <input
-                type="number"
-                min={1}
-                max={200}
-                value={partySize}
-                onChange={(e) =>
-                  setPartySize(
-                    Math.max(1, Math.min(200, Number(e.target.value) || 1)),
-                  )
-                }
-                className="h-11 w-16 bg-gray-900 border border-gray-700 rounded px-2 text-base text-right"
-                title={t('reservations.customPartySize')}
-                inputMode="numeric"
-              />
-            </div>
-          </div>
-
-          <div>
-            <div className="text-xs opacity-70 mb-1">
-              {t('reservations.duration')}
-            </div>
-            <ReservationDurationPicker
-              value={durationMin}
-              onChange={setDurationMin}
-            />
-          </div>
-
-          <label className="block">
-            <div className="text-xs opacity-70 mb-1">{t('common.table')}</div>
-            <select
-              value={tableLabel}
-              onChange={(e) => setTableLabel(e.target.value)}
-              className="w-full bg-gray-900 border border-gray-700 rounded px-3 py-2 text-base"
-            >
-              <option value="">{t('reservations.noSpecificTable')}</option>
-              {freeSorted.map((label) => (
-                <option key={label} value={label}>
-                  {label}
-                </option>
-              ))}
-            </select>
-            <div className="text-[11px] opacity-60 mt-1">
-              {freeSorted.length === 0
-                ? t('reservations.noFreeTables')
-                : t('reservations.freeTablesHint')}
-            </div>
-          </label>
-
-          <label className="block">
-            <div className="text-xs opacity-70 mb-1">
-              {t('reservations.noteOptional')}
-            </div>
-            <textarea
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              className="w-full bg-gray-900 border border-gray-700 rounded px-3 py-2 min-h-[44px] text-base"
-              placeholder={t('reservations.noteWalkInPlaceholder')}
-            />
-          </label>
-
-          {error && <div className="text-sm text-rose-300">{error}</div>}
-        </div>
-
-        <div className="flex items-center gap-2 p-3 border-t border-gray-700">
-          <button
-            type="button"
-            className="flex-1 px-3 py-3 rounded bg-gray-700 hover:bg-gray-600 text-sm"
-            onClick={onClose}
-            disabled={busy}
-          >
+    <Modal
+      open
+      onClose={onClose}
+      title={t('reservations.seatWalkIn')}
+      description={area}
+      size="md"
+      dismissable={!busy}
+      footerClassName="pos-dialog-footer--split"
+      footer={
+        <>
+          <Button onClick={onClose} disabled={busy}>
             {t('common.cancel')}
-          </button>
-          <button
-            type="button"
-            className="flex-[1.4] px-4 py-3 rounded bg-rose-700 hover:bg-rose-600 disabled:opacity-60 font-medium"
-            onClick={seat}
+          </Button>
+          <Button
+            variant="danger"
+            onClick={() => void seat()}
             disabled={busy}
             title={t('reservations.seatNowTitle')}
           >
             {busy ? t('reservations.seating') : t('reservations.seatNow')}
-          </button>
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <label className="block">
+            <div className="text-xs opacity-70 mb-1">
+              {t('reservations.nameOptional')}
+            </div>
+            <input
+              type="text"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              className="w-full bg-gray-900 border border-gray-700 rounded px-3 py-2 text-base"
+              placeholder={t('reservations.walkInDefault')}
+            />
+          </label>
+          <label className="block">
+            <div className="text-xs opacity-70 mb-1">
+              {t('reservations.phoneOptional')}
+            </div>
+            <input
+              type="tel"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              className="w-full bg-gray-900 border border-gray-700 rounded px-3 py-2 text-base"
+              placeholder="+355 ..."
+              inputMode="tel"
+            />
+          </label>
         </div>
+
+        <div>
+          <div className="text-xs opacity-70 mb-1">
+            {t('reservations.partySize')}
+          </div>
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {QUICK_PARTY.map((n) => (
+              <Button
+                key={n}
+                onClick={() => setPartySize(n)}
+                variant={partySize === n ? 'primary' : 'secondary'}
+                className="size-11 px-0"
+                aria-pressed={partySize === n}
+              >
+                {n}
+              </Button>
+            ))}
+            <input
+              type="number"
+              min={1}
+              max={200}
+              value={partySize}
+              onChange={(e) =>
+                setPartySize(
+                  Math.max(1, Math.min(200, Number(e.target.value) || 1)),
+                )
+              }
+              className="h-11 w-16 bg-gray-900 border border-gray-700 rounded px-2 text-base text-right"
+              title={t('reservations.customPartySize')}
+              inputMode="numeric"
+            />
+          </div>
+        </div>
+
+        <div>
+          <div className="text-xs opacity-70 mb-1">
+            {t('reservations.duration')}
+          </div>
+          <ReservationDurationPicker
+            value={durationMin}
+            onChange={setDurationMin}
+          />
+        </div>
+
+        <label className="block">
+          <div className="text-xs opacity-70 mb-1">{t('common.table')}</div>
+          <select
+            value={tableLabel}
+            onChange={(e) => setTableLabel(e.target.value)}
+            className="w-full bg-gray-900 border border-gray-700 rounded px-3 py-2 text-base"
+          >
+            <option value="">{t('reservations.noSpecificTable')}</option>
+            {freeSorted.map((label) => (
+              <option key={label} value={label}>
+                {label}
+              </option>
+            ))}
+          </select>
+          <div className="text-2xs opacity-60 mt-1">
+            {freeSorted.length === 0
+              ? t('reservations.noFreeTables')
+              : t('reservations.freeTablesHint')}
+          </div>
+        </label>
+
+        <label className="block">
+          <div className="text-xs opacity-70 mb-1">
+            {t('reservations.noteOptional')}
+          </div>
+          <textarea
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            className="w-full bg-gray-900 border border-gray-700 rounded px-3 py-2 min-h-[44px] text-base"
+            placeholder={t('reservations.noteWalkInPlaceholder')}
+          />
+        </label>
+
+        {error && <div className="text-sm text-danger">{error}</div>}
       </div>
-    </div>
+    </Modal>
   );
 }

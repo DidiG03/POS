@@ -13,22 +13,26 @@ import type {
 import { latestRowPerSession } from '@shared/ticketRevenue';
 import { emptyReviewHeatmap, reviewHeatmapIndex } from '@shared/reviewHeatmap';
 import { buildTicketSizeBuckets, spendPerCover } from '@shared/reviewMix';
-import { normalizePaymentMethod } from '@shared/salesLedger';
+import { normalizePaymentMethod, settledFigures } from '@shared/salesLedger';
 import { isVatEnabledFromSettings } from '@shared/vatFromFiscal';
 import { keepCanonicalPaidOrders } from '@shared/paidSaleDedupe';
 import { coreServices } from './core';
+import { logIgnored } from './logIgnored';
 import { roundMoney } from '@shared/pricing';
+import { isTransferredOutNote } from './tableTransfer';
 import {
-  splitChargedNetVat,
-  sumTicketLinesNetVat,
-} from '@shared/ticketRevenue';
-import {
-  isTransferredOutNote,
-  TRANSFERRED_OUT_TAG_PREFIX,
-} from './tableTransfer';
-import { adapterDateTimeText } from '@db/datetimeText';
+  fetchWindows,
+  fullyVoidedTickets,
+  letOthersRun,
+  readInTurn,
+  readSaleHeads,
+  readSaleLines,
+  readTicketHeads,
+  storedDateRangeSql,
+  type TicketHead,
+} from './ledgerReads';
 import { matchOrdersToTicketRows } from './adminTickets';
-import { sittingLookbackMs } from './sittingLimit';
+import { MAX_SITTING_MS } from './sittingLimit';
 
 export type PaidSaleLine = {
   name: string;
@@ -45,6 +49,8 @@ export type PaidSale = {
   covers: number | null;
   subtotal: number;
   vatAmount: number;
+  serviceChargeAmount?: number;
+  discountAmount?: number;
   total: number;
   paymentMethod: 'CASH' | 'CARD' | 'MIXED';
   /** Cash and card parts of a MIXED sale (`@shared/paymentSplits`). */
@@ -98,6 +104,8 @@ export function paidSaleFromOrderRow(row: any): PaidSale {
     covers: Number(row?.covers) > 0 ? Math.floor(Number(row.covers)) : null,
     subtotal: num(row?.subtotal),
     vatAmount: num(row?.vatAmount),
+    serviceChargeAmount: num(row?.serviceChargeAmount),
+    discountAmount: num(row?.discountAmount),
     total: num(row?.total),
     paymentMethod: normalizePaymentMethod(row?.payments?.[0]?.method),
     ...(Array.isArray((row?.payments?.[0]?.metaJson as any)?.splits)
@@ -117,281 +125,81 @@ export function normalizePaidSaleVat(
   sale: PaidSale,
   opts: { vatEnabled: boolean; defaultVatRate?: number },
 ): PaidSale {
-  if (!opts.vatEnabled) {
-    const gross = roundMoney(
-      sale.total > 0 ? sale.total : sale.subtotal + sale.vatAmount,
-    );
-    return { ...sale, subtotal: gross, vatAmount: 0, total: gross };
-  }
-  if (sale.vatAmount > 0) return sale;
-  const goodsSplit = sumTicketLinesNetVat(
-    sale.items,
-    true,
-    Number(opts.defaultVatRate || 0),
-  );
-  const goods = roundMoney(goodsSplit.net + goodsSplit.vat);
-  // Keep the settled receipt total (service / discount). Only fall back to
-  // goods when the ledger row never stored a total.
-  const total = sale.total > 0 ? roundMoney(sale.total) : goods;
-  const { net, vat } = splitChargedNetVat(
-    sale.items,
-    total,
-    true,
-    Number(opts.defaultVatRate || 0),
-  );
-  return {
-    ...sale,
-    subtotal: roundMoney(net),
-    vatAmount: roundMoney(vat),
-    total,
-  };
+  const { net, vat, total } = settledFigures(sale, sale.items, opts);
+  return { ...sale, subtotal: net, vatAmount: vat, total };
 }
 
 /**
- * `closedAt` range that matches both DateTime storages: INTEGER ms (native
- * engine, plain ledger) and adapter TEXT (encrypted ledger). SQLite sorts
- * every INTEGER before every TEXT, so each half only matches its own kind
- * and both still use the (status, closedAt) index.
- */
-function closedAtRangeSql(from: Date, to: Date, column = 'o."closedAt"') {
-  return {
-    sql:
-      `((${column} >= ? AND ${column} <= ?) OR ` +
-      `(${column} >= ? AND ${column} <= ?))`,
-    args: [
-      from.getTime(),
-      to.getTime(),
-      adapterDateTimeText(from),
-      adapterDateTimeText(to),
-    ],
-  };
-}
-
-function sqlDate(v: unknown): Date {
-  if (v instanceof Date) return v;
-  if (typeof v === 'bigint') return new Date(Number(v));
-  return new Date(v as any);
-}
-
-/**
- * Paid orders in shape `paidSaleFromOrderRow` reads. Raw SQL, not
- * `findMany` + include: Prisma built a Decimal per money field and a full
- * row per line, so a year of a busy venue took ~12s and ~1.6GB on the
- * till's main process. Only the meta flags the dedupe and covers need are
- * read from `metaJson`.
+ * Paid orders in the shape `paidSaleFromOrderRow` reads. Without `lines`,
+ * dishes come only with a sale that never stored a total: its total is
+ * worked out from them.
  */
 async function queryPaidOrderRows(
   from: Date,
   to: Date,
-  userId?: number,
+  opts: { userId?: number; lines: boolean },
 ): Promise<any[]> {
-  const range = closedAtRangeSql(from, to);
-  const userSql = userId ? ' AND o."userId" = ?' : '';
+  const range = storedDateRangeSql(from, to, 'o."closedAt"');
+  const userSql = opts.userId ? ' AND o."userId" = ?' : '';
   const where = `o."status" = 'PAID' AND ${range.sql}${userSql}`;
-  const args = [...range.args, ...(userId ? [userId] : [])];
-  const orders: any[] = await prisma.$queryRawUnsafe(
-    `SELECT o."id", o."userId", o."area", o."tableLabel", o."covers",
-       o."closedAt", o."createdAt",
-       CAST(o."subtotal" AS REAL) AS "subtotal",
-       CAST(o."vatAmount" AS REAL) AS "vatAmount",
-       CAST(o."total" AS REAL) AS "total",
-       p."method" AS "payMethod",
-       p."fiscalNslf" AS "payNslf",
-       p."fiscalNivf" AS "payNivf",
-       CASE WHEN json_valid(p."metaJson")
-         THEN upper(CAST(json_extract(p."metaJson", '$.kind') AS TEXT)) END
-         AS "metaKind",
-       CASE WHEN json_valid(p."metaJson")
-         THEN json_type(p."metaJson", '$.reprint') END AS "metaReprint",
-       CASE WHEN json_valid(p."metaJson")
-         THEN json_type(p."metaJson", '$.closeTable') END AS "metaCloseTable",
-       CASE WHEN json_valid(p."metaJson")
-         THEN json_extract(p."metaJson", '$.splits') END AS "metaSplits"
-     FROM "Order" o
-     LEFT JOIN "Payment" p ON p."id" = (
-       SELECT p2."id" FROM "Payment" p2 WHERE p2."orderId" = o."id"
-       ORDER BY p2."createdAt" ASC, p2."id" ASC LIMIT 1
-     )
-     WHERE ${where}
-     ORDER BY o."closedAt" ASC, o."id" ASC`,
-    ...args,
+  const args = [...range.args, ...(opts.userId ? [opts.userId] : [])];
+  const orders = await readSaleHeads(where, args);
+  const unpriced = 'NOT CAST(o."total" AS REAL) > 0';
+  if (!opts.lines && orders.every((o) => o.total > 0)) return orders;
+  const lines = await readSaleLines(
+    opts.lines ? where : `${where} AND ${unpriced}`,
+    args,
   );
-  if (orders.length === 0) return [];
-  const lines: any[] = await prisma.$queryRawUnsafe(
-    `SELECT i."orderId", i."name",
-       CAST(i."qty" AS REAL) AS "qty",
-       CAST(i."unitPrice" AS REAL) AS "unitPrice",
-       i."categoryName"
-     FROM "OrderItem" i JOIN "Order" o ON o."id" = i."orderId"
-     WHERE ${where} AND i."voidedAt" IS NULL
-     ORDER BY i."orderId" ASC, i."sortOrder" ASC, i."id" ASC`,
-    ...args,
-  );
-  const itemsByOrder = new Map<number, any[]>();
-  for (const l of lines) {
-    const id = Number(l.orderId);
-    let list = itemsByOrder.get(id);
-    if (!list) itemsByOrder.set(id, (list = []));
-    list.push(l);
-  }
-  return orders.map((o) => {
-    const id = Number(o.id);
-    const meta: Record<string, unknown> = {};
-    if (o.metaKind != null) meta.kind = String(o.metaKind);
-    if (o.metaReprint === 'true') meta.reprint = true;
-    if (o.metaCloseTable === 'false') meta.closeTable = false;
-    if (o.metaSplits != null) {
-      try {
-        meta.splits =
-          typeof o.metaSplits === 'string'
-            ? JSON.parse(o.metaSplits)
-            : o.metaSplits;
-      } catch {
-        // an unreadable split counts the sale under its own method
-      }
-    }
-    return {
-      id,
-      userId: o.userId == null ? null : Number(o.userId),
-      area: o.area,
-      tableLabel: o.tableLabel,
-      covers: o.covers == null ? null : Number(o.covers),
-      closedAt: sqlDate(o.closedAt),
-      createdAt: sqlDate(o.createdAt),
-      subtotal: Number(o.subtotal),
-      vatAmount: Number(o.vatAmount),
-      total: Number(o.total),
-      payments:
-        o.payMethod == null
-          ? []
-          : [
-              {
-                method: o.payMethod,
-                fiscalNslf: o.payNslf,
-                fiscalNivf: o.payNivf,
-                metaJson: meta,
-              },
-            ],
-      items: itemsByOrder.get(id) ?? [],
-    };
-  });
+  return orders.map((o) => ({ ...o, items: lines.get(o.id) ?? [] }));
 }
 
-const FETCH_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
+type SalesQuery = { from: Date; to: Date; userId?: number };
 
-/** Inclusive, non-overlapping ms windows covering [from, to]. */
-export function fetchWindows(from: Date, to: Date): { from: Date; to: Date }[] {
-  const out: { from: Date; to: Date }[] = [];
-  const end = to.getTime();
-  let start = from.getTime();
-  if (!(end >= start)) return [{ from, to }];
-  while (start <= end) {
-    const last = Math.min(end, start + FETCH_WINDOW_MS - 1);
-    out.push({ from: new Date(start), to: new Date(last) });
-    start = last + 1;
-  }
-  return out;
-}
-
-export async function fetchPaidSales(args: {
-  from: Date;
-  to: Date;
-  userId?: number;
-}): Promise<PaidSale[]> {
+/**
+ * Sales that cannot be read are an error, never "none": the Z report was
+ * numbered and kept with zeros, and the owner's screens showed a day
+ * without takings.
+ */
+async function loadPaidSales(
+  args: SalesQuery,
+  opts: { lines: boolean },
+): Promise<PaidSale[]> {
   const safe = safeFetchRange(args.from, args.to);
-  const settings = await coreServices.readSettings().catch(() => ({}));
+  const settings = await coreServices.readSettings();
   const vatEnabled = isVatEnabledFromSettings(settings);
   const defaultVatRate = Number((settings as any)?.defaultVatRate || 0);
-  let rows: any[] = [];
-  try {
-    // Long ranges load in slices with a macrotask between them: one year in
-    // a single read held the main thread ~0.5s, stalling waiter requests.
-    for (const w of fetchWindows(safe.from, safe.to)) {
-      if (rows.length > 0) await new Promise((r) => setImmediate(r));
-      rows = rows.concat(await queryPaidOrderRows(w.from, w.to, args.userId));
-    }
-  } catch {
-    rows = [];
-  }
-  return keepCanonicalPaidOrders(rows)
+  const rows = await readInTurn(fetchWindows(safe.from, safe.to), (w) =>
+    queryPaidOrderRows(w.from, w.to, { userId: args.userId, ...opts }),
+  );
+  const kept = keepCanonicalPaidOrders(rows);
+  await letOthersRun();
+  return kept
     .map(paidSaleFromOrderRow)
     .map((sale) => normalizePaidSaleVat(sale, { vatEnabled, defaultVatRate }));
 }
 
-const TRIM_WS = "' ' || char(9, 10, 13)";
-const SESSION_KEY_SQL = `trim(t."sessionKey", ${TRIM_WS})`;
-/** SQL twin of `sessionKeyCanGroup` (NUL never survives into SQLite). */
-const SESSION_KEY_GROUPS_SQL =
-  `(t."sessionKey" IS NOT NULL AND ${SESSION_KEY_SQL} <> '' AND ` +
-  `(instr(t."sessionKey", char(31)) > 0 OR ` +
-  `${SESSION_KEY_SQL} <> trim(t."area", ${TRIM_WS})))`;
-
-function createdAtRangeSql(from: Date, to: Date) {
-  return closedAtRangeSql(from, to, 't."createdAt"');
+export function fetchPaidSales(args: SalesQuery): Promise<PaidSale[]> {
+  return loadPaidSales(args, { lines: true });
 }
 
 /**
- * Sittings with a session key whose newest snapshot has every line voided.
- * Counted in SQL: loading a year of TicketLog heads into JS took ~2.7s.
+ * What a sale came to, without its dishes or VAT split: all the charts add
+ * up, and a fifth of the reading.
  */
-export function voidedKeyedSessionsSql(from: Date, to: Date) {
-  const range = createdAtRangeSql(from, to);
-  return {
-    sql: `WITH heads AS (
-       SELECT t."itemsJson" AS items,
-         ROW_NUMBER() OVER (
-           PARTITION BY ${SESSION_KEY_SQL}
-           ORDER BY t."createdAt" DESC, t."id" DESC
-         ) AS rn
-       FROM "TicketLog" t
-       WHERE ${range.sql} AND ${SESSION_KEY_GROUPS_SQL}
-         AND instr(coalesce(t."note", ''), ?) = 0
-     )
-     SELECT count(*) AS n FROM heads
-     WHERE rn = 1 AND json_valid(items) AND json_type(items) = 'array'
-       AND json_array_length(items) > 0
-       AND NOT EXISTS (
-         SELECT 1 FROM json_each(heads.items) e
-         WHERE (CASE WHEN e.type = 'object'
-           THEN json_type(e.value, '$.voided') END) IS NOT 'true'
-       )`,
-    args: [...range.args, TRANSFERRED_OUT_TAG_PREFIX],
-  };
+export type SaleTotal = Pick<
+  PaidSale,
+  'orderId' | 'closedAt' | 'userId' | 'area' | 'tableLabel' | 'total'
+>;
+
+function fetchSaleTotals(args: SalesQuery): Promise<SaleTotal[]> {
+  return loadPaidSales(args, { lines: false });
 }
 
-/** Rows `latestRowPerSession` groups per table, not per key. */
-async function countVoidedLegacyRows(from: Date, to: Date): Promise<number> {
-  const range = createdAtRangeSql(from, to);
-  const rows: any[] = await prisma.$queryRawUnsafe(
-    `SELECT t."id", t."sessionKey", t."note", t."area", t."tableLabel",
-       t."createdAt",
-       CASE WHEN t."sessionKey" IS NULL OR t."sessionKey" = ''
-         THEN t."itemsJson" END AS "itemsJson"
-     FROM "TicketLog" t
-     WHERE ${range.sql} AND NOT ${SESSION_KEY_GROUPS_SQL}`,
-    ...range.args,
+/** Newest snapshot of each sitting; tables handed over are left out. */
+function newestPerSitting(heads: TicketHead[]): TicketHead[] {
+  return latestRowPerSession(
+    heads.filter((r) => !isTransferredOutNote(r.note)),
   );
-  if (rows.length === 0) return 0;
-  const latest = latestRowPerSession(
-    rows
-      .map((r) => ({ ...r, createdAt: sqlDate(r.createdAt) }))
-      .filter((r) => !isTransferredOutNote(r?.note)),
-  );
-  const ids = latest
-    .map((r) => Number(r.id))
-    .filter((id) => Number.isInteger(id) && id > 0);
-  if (ids.length === 0) return 0;
-  const bodies = await prisma.ticketLog.findMany({
-    where: { id: { in: ids } },
-    select: { itemsJson: true },
-  });
-  let n = 0;
-  for (const r of bodies as any[]) {
-    const items = Array.isArray(r.itemsJson) ? r.itemsJson : [];
-    if (items.length > 0 && items.every((it: any) => it?.voided === true))
-      n += 1;
-  }
-  return n;
 }
 
 export async function countVoidedTickets(
@@ -404,25 +212,23 @@ export async function countVoidedTickets(
 ): Promise<number> {
   const safe = safeFetchRange(from, to);
   try {
-    const keyed = voidedKeyedSessionsSql(safe.from, safe.to);
-    const [row]: any[] = await prisma.$queryRawUnsafe(keyed.sql, ...keyed.args);
-    return (
-      Number(row?.n || 0) + (await countVoidedLegacyRows(safe.from, safe.to))
-    );
+    const heads = await readTicketHeads({
+      startMs: safe.from.getTime(),
+      endMs: safe.to.getTime(),
+    });
+    return (await fullyVoidedTickets(newestPerSitting(heads))).size;
   } catch (e) {
     if (opts?.strict) throw e;
-    return 0;
+    return logIgnored('paidAnalytics:voids', 0)(e);
   }
 }
 
+/** Under the chart: "2026", "2026-12", or a day as "05.12" (day first). */
 export function bucketLabel(d: Date, g: ReviewGranularity): string {
   if (g === 'year') return String(d.getFullYear());
-  if (g === 'month') {
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-  }
-  return `${String(d.getMonth() + 1).padStart(2, '0')}/${String(
-    d.getDate(),
-  ).padStart(2, '0')}`;
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  if (g === 'month') return `${d.getFullYear()}-${month}`;
+  return `${String(d.getDate()).padStart(2, '0')}.${month}`;
 }
 
 export function bucketStart(d: Date, g: ReviewGranularity): Date {
@@ -714,7 +520,7 @@ export function topSellingFromSales(
 }
 
 export function fillTrendPoints(
-  sales: PaidSale[],
+  sales: Pick<PaidSale, 'closedAt' | 'total'>[],
   buckets: TrendBucket[],
 ): { label: string; total: number; orders: number }[] {
   const result = buckets.map((b) => ({ label: b.label, total: 0, orders: 0 }));
@@ -769,8 +575,7 @@ export function buildSalesTrendBuckets(
       d.setDate(today.getDate() - 13 + i);
       const from = new Date(d.setHours(0, 0, 0, 0));
       const to = new Date(d.setHours(23, 59, 59, 999));
-      const label = `${String(from.getMonth() + 1).padStart(2, '0')}/${String(from.getDate()).padStart(2, '0')}`;
-      buckets.push({ label, from, to });
+      buckets.push({ label: bucketLabel(from, 'day'), from, to });
     }
   } else if (range === 'weekly') {
     for (let i = 0; i < 12; i++) {
@@ -796,8 +601,7 @@ export function buildSalesTrendBuckets(
       const month = ((m % 12) + 12) % 12;
       const from = new Date(year, month, 1, 0, 0, 0, 0);
       const to = new Date(year, month + 1, 0, 23, 59, 59, 999);
-      const label = `${year}-${String(month + 1).padStart(2, '0')}`;
-      buckets.push({ label, from, to });
+      buckets.push({ label: bucketLabel(from, 'month'), from, to });
     }
   }
   return buckets;
@@ -823,13 +627,9 @@ function todayRange(): { start: Date; end: Date } {
 }
 
 type SittingLedger = {
-  sittings: Array<{
-    id: number;
-    userId: number;
-    area: string;
-    tableLabel: string;
-    createdAt: Date;
-  }>;
+  sittings: Array<
+    Pick<TicketHead, 'id' | 'userId' | 'area' | 'tableLabel' | 'createdAt'>
+  >;
   /** Voided sales in range, and every sale in the lookback before it: each
    *  settled a sitting that a later sale must not take. */
   voids: Array<{
@@ -841,68 +641,35 @@ type SittingLedger = {
 };
 
 /**
- * Table sittings and voided sales in range, read lean for matching sales to
- * the waiter who served them. Same sittings as the staff lists: newest
- * snapshot per session, moved-out rows left out; legacy rows without a
- * usable key are grouped per table in JS as there.
+ * Table sittings and voided sales in range, for matching sales to the waiter
+ * who served them. Same sittings as the staff lists.
  */
-async function loadSittingLedger(from: Date, to: Date): Promise<SittingLedger> {
+async function loadSittingLedger(
+  from: Date,
+  to: Date,
+): Promise<Omit<SittingLedger, 'sittings'> & { sittings: TicketHead[] }> {
   // A table served before midnight is paid after it: look back for its sitting.
-  const lookback = new Date(from.getTime() - sittingLookbackMs());
-  const range = createdAtRangeSql(lookback, to);
-  const notMoved = `instr(coalesce(t."note", ''), ?) = 0`;
-  const keyed: any[] = await prisma.$queryRawUnsafe(
-    `SELECT "id", "userId", "area", "tableLabel", "createdAt" FROM (
-       SELECT t."id", t."userId", t."area", t."tableLabel", t."createdAt",
-         ROW_NUMBER() OVER (
-           PARTITION BY ${SESSION_KEY_SQL}
-           ORDER BY t."createdAt" DESC, t."id" DESC
-         ) AS rn
-       FROM "TicketLog" t
-       WHERE ${range.sql} AND ${SESSION_KEY_GROUPS_SQL} AND ${notMoved}
-     ) WHERE rn = 1`,
-    ...range.args,
-    TRANSFERRED_OUT_TAG_PREFIX,
+  const lookback = new Date(from.getTime() - MAX_SITTING_MS);
+  const heads = await readTicketHeads({
+    startMs: lookback.getTime(),
+    endMs: to.getTime(),
+  });
+  const closed = storedDateRangeSql(from, to, 'o."closedAt"');
+  const before = storedDateRangeSql(
+    lookback,
+    new Date(from.getTime() - 1),
+    'o."closedAt"',
   );
-  const legacy: any[] = await prisma.$queryRawUnsafe(
-    `SELECT t."id", t."userId", t."area", t."tableLabel", t."createdAt",
-       t."sessionKey", CAST(t."itemsJson" AS TEXT) AS "itemsJson"
-     FROM "TicketLog" t
-     WHERE ${range.sql} AND NOT ${SESSION_KEY_GROUPS_SQL} AND ${notMoved}`,
-    ...range.args,
-    TRANSFERRED_OUT_TAG_PREFIX,
-  );
-  const sittings = [
-    ...keyed,
-    ...latestRowPerSession(
-      legacy
-        .sort((a, b) => Number(b.id) - Number(a.id))
-        .map((r) => ({ ...r, createdAt: sqlDate(r.createdAt) })),
-    ),
-  ].map((r) => ({
-    id: Number(r.id),
-    userId: Number(r.userId),
-    area: String(r.area || ''),
-    tableLabel: String(r.tableLabel || ''),
-    createdAt: sqlDate(r.createdAt),
-  }));
-  const closed = closedAtRangeSql(from, to);
-  const before = closedAtRangeSql(lookback, new Date(from.getTime() - 1));
-  const voids: any[] = await prisma.$queryRawUnsafe(
-    `SELECT o."id", o."area", o."tableLabel", o."closedAt" FROM "Order" o
-     WHERE (o."status" = 'VOID' AND ${closed.sql})
-        OR (o."status" IN ('PAID', 'VOID') AND ${before.sql})`,
-    ...closed.args,
-    ...before.args,
+  const settled = await readSaleHeads(
+    `(o."status" = 'VOID' AND ${closed.sql})
+       OR (o."status" IN ('PAID', 'VOID') AND ${before.sql})`,
+    [...closed.args, ...before.args],
   );
   return {
-    sittings,
-    voids: voids.map((o) => ({
-      id: Number(o.id),
-      area: String(o.area || ''),
-      tableLabel: String(o.tableLabel || ''),
-      closedAt: sqlDate(o.closedAt),
-    })),
+    sittings: newestPerSitting(heads),
+    voids: settled.flatMap((o) =>
+      o.closedAt ? [{ ...o, closedAt: o.closedAt }] : [],
+    ),
   };
 }
 
@@ -912,10 +679,10 @@ async function loadSittingLedger(from: Date, to: Date): Promise<SittingLedger> {
  * so a venue that settles at the till showed the admin with every sale.
  * A sale on no sitting (counter, takeaway) keeps the payer.
  */
-export function creditServingWaiters(
-  sales: PaidSale[],
+export function creditServingWaiters<T extends SaleTotal>(
+  sales: T[],
   ledger: SittingLedger,
-): PaidSale[] {
+): T[] {
   if (sales.length === 0 || ledger.sittings.length === 0) return sales;
   const orders = [
     ...sales.flatMap((s) =>
@@ -950,16 +717,38 @@ export function creditServingWaiters(
   });
 }
 
-async function servedSales(
-  sales: Promise<PaidSale[]>,
+async function servedSales<T extends SaleTotal>(
+  sales: Promise<T[]>,
   from: Date,
   to: Date,
-): Promise<PaidSale[]> {
+): Promise<T[]> {
   const [list, ledger] = await Promise.all([
     sales,
-    loadSittingLedger(from, to).catch(() => null),
+    loadSittingLedger(from, to).catch(
+      logIgnored('paidAnalytics:sittings', null),
+    ),
   ]);
+  await letOthersRun();
   return ledger ? creditServingWaiters(list, ledger) : list;
+}
+
+/** Sales by serving waiter, and the voided tickets, from one read. */
+async function servedSalesAndVoids(
+  from: Date,
+  to: Date,
+): Promise<{ sales: PaidSale[]; voidedTickets: number }> {
+  const [sales, ledger] = await Promise.all([
+    fetchPaidSales({ from, to }),
+    loadSittingLedger(from, to).catch(
+      logIgnored('paidAnalytics:sittings', null),
+    ),
+  ]);
+  if (!ledger) return { sales, voidedTickets: 0 };
+  const inRange = ledger.sittings.filter((s) => s.createdAt >= from);
+  return {
+    sales: creditServingWaiters(sales, ledger),
+    voidedTickets: (await fullyVoidedTickets(inRange)).size,
+  };
 }
 
 /**
@@ -1000,11 +789,8 @@ export function servingWaiterByOrderToday(): Promise<Map<number, number>> {
   if (servedByCache?.key === key && now - servedByCache.at < SERVED_BY_TTL_MS) {
     return servedByCache.map;
   }
-  const map = servedSales(
-    fetchPaidSales({ from, to: new Date() }),
-    from,
-    new Date(),
-  )
+  const to = new Date();
+  const map = servedSales(fetchSaleTotals({ from, to }), from, to)
     .then((sales) => {
       const out = new Map<number, number>();
       for (const s of sales)
@@ -1014,6 +800,76 @@ export function servingWaiterByOrderToday(): Promise<Map<number, number>> {
     .catch(() => new Map<number, number>());
   servedByCache = { key, at: now, map };
   return map;
+}
+
+type TrendRange = 'daily' | 'weekly' | 'monthly';
+type TrendPoints = ReturnType<typeof fillTrendPoints>;
+
+/** Bars worked out together: about a month, so a year does not hold up phones. */
+const BARS_PER_PIECE = { daily: 31, weekly: 4, monthly: 1 };
+
+const TREND_TTL_MS = 10_000;
+/** Every waiter's points, by waiter: all phones ask for the same period. */
+let servedTrends: {
+  key: string;
+  at: number;
+  points: Promise<Map<number, TrendPoints>>;
+} | null = null;
+
+async function readServedTrends(
+  range: TrendRange,
+  buckets: TrendBucket[],
+): Promise<Map<number, TrendPoints>> {
+  const byWaiter = new Map<number, SaleTotal[]>();
+  for (let i = 0; i < buckets.length; i += BARS_PER_PIECE[range]) {
+    const piece = buckets.slice(i, i + BARS_PER_PIECE[range]);
+    const from = piece[0].from;
+    const to = piece[piece.length - 1].to;
+    const sales = await servedSales(fetchSaleTotals({ from, to }), from, to);
+    for (const sale of sales) {
+      if (!sale.userId) continue;
+      const list = byWaiter.get(sale.userId);
+      if (list) list.push(sale);
+      else byWaiter.set(sale.userId, [sale]);
+    }
+  }
+  return new Map(
+    [...byWaiter].map(([id, sales]) => [id, fillTrendPoints(sales, buckets)]),
+  );
+}
+
+type SalesTrend = { range: TrendRange; points: TrendPoints };
+
+function trendRange(raw: unknown): TrendRange {
+  return raw === 'weekly' || raw === 'monthly' ? raw : 'daily';
+}
+
+/** The venue's sales chart by day, week or month. */
+export async function venueSalesTrend(rangeRaw: unknown): Promise<SalesTrend> {
+  const range = trendRange(rangeRaw);
+  const buckets = buildSalesTrendBuckets(range);
+  const sales = await fetchSaleTotals({
+    from: buckets[0].from,
+    to: buckets[buckets.length - 1].to,
+  });
+  return { range, points: fillTrendPoints(sales, buckets) };
+}
+
+/** The same chart of what one waiter served. */
+export async function waiterSalesTrend(
+  rangeRaw: unknown,
+  userId: number,
+): Promise<SalesTrend> {
+  const range = trendRange(rangeRaw);
+  if (!userId) return { range, points: [] };
+  const buckets = buildSalesTrendBuckets(range);
+  const key = `${range}|${buckets[0].from.getTime()}`;
+  const now = Date.now();
+  if (servedTrends?.key !== key || now - servedTrends.at >= TREND_TTL_MS) {
+    servedTrends = { key, at: now, points: readServedTrends(range, buckets) };
+  }
+  const mine = (await servedTrends.points).get(userId);
+  return { range, points: mine ?? fillTrendPoints([], buckets) };
 }
 
 export async function getAdminReview(
@@ -1032,68 +888,54 @@ export async function getAdminReview(
   const curEnd = current.end;
   const compare = parseRange(input?.compareStartIso, input?.compareEndIso);
 
-  const [curSales, cmpSales, curVoids, cmpVoids, allUsers, shifts] =
-    await Promise.all([
-      servedSales(
-        fetchPaidSales({ from: curStart, to: curEnd }),
-        curStart,
-        curEnd,
+  const [curServed, cmpServed, allUsers, shifts] = await Promise.all([
+    servedSalesAndVoids(curStart, curEnd),
+    compare ? servedSalesAndVoids(compare.start, compare.end) : null,
+    prisma.user
+      .findMany({
+        select: { id: true, displayName: true, role: true, active: true },
+      })
+      .catch(() => []),
+    prisma.dayShift
+      .findMany({
+        where: {
+          OR: [
+            { closedAt: null, openedAt: { lte: curEnd } },
+            {
+              openedAt: { lte: curEnd },
+              closedAt: { gte: curStart },
+            },
+          ],
+        },
+        select: { openedById: true, openedAt: true, closedAt: true },
+      })
+      .catch(
+        () =>
+          [] as {
+            openedById: number;
+            openedAt: Date;
+            closedAt: Date | null;
+          }[],
       ),
-      compare
-        ? servedSales(
-            fetchPaidSales({ from: compare.start, to: compare.end }),
-            compare.start,
-            compare.end,
-          )
-        : Promise.resolve([] as PaidSale[]),
-      countVoidedTickets(curStart, curEnd),
-      compare
-        ? countVoidedTickets(compare.start, compare.end)
-        : Promise.resolve(0),
-      prisma.user
-        .findMany({
-          select: { id: true, displayName: true, role: true, active: true },
-        })
-        .catch(() => []),
-      prisma.dayShift
-        .findMany({
-          where: {
-            OR: [
-              { closedAt: null, openedAt: { lte: curEnd } },
-              {
-                openedAt: { lte: curEnd },
-                closedAt: { gte: curStart },
-              },
-            ],
-          },
-          select: { openedById: true, openedAt: true, closedAt: true },
-        })
-        .catch(
-          () =>
-            [] as {
-              openedById: number;
-              openedAt: Date;
-              closedAt: Date | null;
-            }[],
-        ),
-    ]);
+  ]);
 
   const cur = summarizePaidSales(
-    curSales,
+    curServed.sales,
     curStart,
     curEnd,
     granularity,
-    curVoids,
+    curServed.voidedTickets,
   );
-  const cmp = compare
-    ? summarizePaidSales(
-        cmpSales,
-        compare.start,
-        compare.end,
-        granularity,
-        cmpVoids,
-      )
-    : null;
+  const cmp =
+    compare && cmpServed
+      ? summarizePaidSales(
+          cmpServed.sales,
+          compare.start,
+          compare.end,
+          granularity,
+          cmpServed.voidedTickets,
+        )
+      : null;
 
   const hoursByUser = new Map<number, number>();
   for (const sh of shifts as any[]) {
@@ -1151,7 +993,10 @@ export async function getAdminReview(
     .sort((a, b) => b.revenue - a.revenue);
 
   const topItems = Array.from(cur.itemAgg.values())
-    .sort((a, b) => b.revenue - a.revenue)
+    .sort(
+      (a, b) =>
+        b.revenue - a.revenue || b.qty - a.qty || a.name.localeCompare(b.name),
+    )
     .slice(0, 15);
 
   return {

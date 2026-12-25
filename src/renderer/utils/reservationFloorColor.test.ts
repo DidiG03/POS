@@ -72,14 +72,14 @@ describe('reservationTableColorClass', () => {
         true,
         Date.parse('2026-08-27T12:00:00'),
       ),
-    ).toBe('bg-amber-600');
+    ).toBe('bg-warning-strong');
   });
 
   it('marks a booking within 30 minutes as soon', () => {
     const now = Date.parse('2026-08-27T19:00:00');
     expect(
       reservationTableColorClass([booked('2026-08-27T19:20:00')], true, now),
-    ).toBe('bg-blue-600');
+    ).toBe('bg-accent-strong');
   });
 
   it('frees a seated table once its duration has elapsed', () => {

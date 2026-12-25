@@ -14,7 +14,7 @@
  */
 import { prisma } from '@db/client';
 import { KeyedAsyncMutex } from '@shared/asyncMutex';
-import { MIN_SITTING_LOOKBACK_MS, sittingLookbackMs } from './sittingLimit';
+import { sittingLookbackMs } from './sittingLimit';
 
 export type TicketRequestDecision = 'APPROVED' | 'REJECTED';
 
@@ -57,9 +57,6 @@ export async function decideTicketRequest(input: {
   }
   return true;
 }
-
-/** How far back a waiter's requests for a table are remembered (a sitting). */
-export const REQUEST_LINE_MEMORY_MS = MIN_SITTING_LOOKBACK_MS;
 
 /** The phone's id for a requested line (`requestLineId`), or ''. */
 export function requestLineIdOf(item: unknown): string {

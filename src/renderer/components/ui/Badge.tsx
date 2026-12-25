@@ -13,10 +13,10 @@ const TONE: Record<Tone, string> = {
 
 const DOT: Record<Tone, string> = {
   neutral: 'bg-gray-500',
-  accent: 'bg-emerald-400',
-  warn: 'bg-amber-400',
-  danger: 'bg-rose-400',
-  info: 'bg-sky-400',
+  accent: 'bg-success',
+  warn: 'bg-warning',
+  danger: 'bg-danger',
+  info: 'bg-info',
 };
 
 export function Badge({

@@ -8,7 +8,8 @@ export type LicenseSubStatus = 'ACTIVE' | 'PAST_DUE' | 'PAUSED';
 export function mapSubStatus(raw: string): LicenseSubStatus {
   const s = String(raw || '').toLowerCase();
   if (s === 'active' || s === 'trialing') return 'ACTIVE';
-  if (s === 'past_due' || s === 'unpaid' || s === 'incomplete') return 'PAST_DUE';
+  if (s === 'past_due' || s === 'unpaid' || s === 'incomplete')
+    return 'PAST_DUE';
   return 'PAUSED';
 }
 
@@ -27,9 +28,7 @@ export function shouldUpdatePaymentInsteadOfCheckout(
   return status === 'PAST_DUE';
 }
 
-function headerFirst(
-  value: string | string[] | undefined,
-): string {
+function headerFirst(value: string | string[] | undefined): string {
   const raw = Array.isArray(value) ? value[0] : value;
   return String(raw || '')
     .split(',')[0]
@@ -58,9 +57,46 @@ export function clientIpFromHeaders(
   return sock || 'unknown';
 }
 
+/**
+ * The address to count a caller under. An IPv6 line has a whole /64 of
+ * addresses to pick from, so it is counted as one.
+ */
+export function rateLimitAddress(ip: string): string {
+  const v = String(ip || '')
+    .trim()
+    .toLowerCase();
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(v);
+  if (mapped) return mapped[1]!;
+  if (!v.includes(':')) return v || 'unknown';
+  const [head, tail] = v.split('::');
+  const start = head ? head.split(':') : [];
+  const end = tail ? tail.split(':') : [];
+  const zeros = Array<string>(Math.max(0, 8 - start.length - end.length)).fill(
+    '0',
+  );
+  const groups = tail === undefined ? start : [...start, ...zeros, ...end];
+  return `${groups
+    .slice(0, 4)
+    .map((g) => g.replace(/^0+(?=.)/, ''))
+    .join(':')}::/64`;
+}
+
 type HitBucket = { count: number; resetAt: number };
 
 const hits = new Map<string, HitBucket>();
+/** Counters kept at once; over this, finished ones go, then the oldest. */
+export const MAX_RATE_LIMIT_BUCKETS = 5_000;
+
+function pruneBuckets(now: number): void {
+  if (hits.size < MAX_RATE_LIMIT_BUCKETS) return;
+  for (const [key, bucket] of hits) {
+    if (bucket.resetAt <= now) hits.delete(key);
+  }
+  for (const key of hits.keys()) {
+    if (hits.size < MAX_RATE_LIMIT_BUCKETS) break;
+    hits.delete(key);
+  }
+}
 
 export function allowRateLimit(
   key: string,
@@ -70,12 +106,18 @@ export function allowRateLimit(
 ): boolean {
   const cur = hits.get(key);
   if (!cur || cur.resetAt <= now) {
+    pruneBuckets(now);
     hits.set(key, { count: 1, resetAt: now + windowMs });
     return true;
   }
   if (cur.count >= max) return false;
   cur.count += 1;
   return true;
+}
+
+/** Test-only. */
+export function rateLimitBucketsForTests(): number {
+  return hits.size;
 }
 
 /** Test-only. */

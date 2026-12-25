@@ -32,8 +32,11 @@ import {
 } from '../components/icons';
 import { PageSpinner } from '../components/PageSpinner';
 import { hydrateLicenseEditionFromSettings } from '../utils/hydrateLicenseEdition';
+import { POS_HOST_BACK } from '../utils/hostBackEvent';
+import { useTillConnection } from './useTillConnection';
 import { loadPosRealtimeSync } from '../utils/loadPosRealtimeSync';
 import { initRendererSentry } from '../utils/sentryBrowser';
+import { formatTimeShort } from '@shared/dateText';
 
 type AdminNavItem = {
   to: string;
@@ -57,10 +60,7 @@ export default function AdminLayout() {
   const location = useLocation();
 
   const [reviewsOpen, setReviewsOpen] = useState(false);
-  const [netOk, setNetOk] = useState(true);
-  const [backendOk, setBackendOk] = useState(true);
-  const [latencyMs, setLatencyMs] = useState<number | null>(null);
-  const [checkedAt, setCheckedAt] = useState<number>(0);
+  const { reachable, latencyMs, checkedAt } = useTillConnection();
 
   useEffect(() => {
     void loadPosRealtimeSync();
@@ -82,65 +82,29 @@ export default function AdminLayout() {
       .catch(() => undefined);
   }, [me, location.pathname, navigate]);
 
+  // The plan the till is on, kept current while the app stays open.
   useEffect(() => {
-    const update = () => {
-      try {
-        setNetOk(
-          typeof navigator === 'undefined' ? true : navigator.onLine !== false,
-        );
-      } catch {
-        setNetOk(true);
-      }
-    };
-    update();
-    window.addEventListener('online', update);
-    window.addEventListener('offline', update);
+    const read = () =>
+      void window.api.settings
+        .get()
+        .then(hydrateLicenseEditionFromSettings)
+        .catch(() => undefined);
+    read();
+    const timer = window.setInterval(read, 60_000);
+    window.addEventListener(POS_HOST_BACK, read);
     return () => {
-      window.removeEventListener('online', update);
-      window.removeEventListener('offline', update);
-    };
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    const isHidden = () =>
-      typeof document !== 'undefined' && document.visibilityState === 'hidden';
-    const tick = async () => {
-      if (isHidden()) return;
-      const t0 = Date.now();
-      try {
-        const s = await window.api.settings.get();
-        hydrateLicenseEditionFromSettings(s);
-        const dt = Date.now() - t0;
-        if (!cancelled) {
-          setBackendOk(true);
-          setLatencyMs(dt);
-          setCheckedAt(Date.now());
-        }
-      } catch {
-        if (!cancelled) {
-          setBackendOk(false);
-          setLatencyMs(null);
-          setCheckedAt(Date.now());
-        }
-      }
-    };
-    tick();
-    const pollIntervalId = window.setInterval(tick, 15000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(pollIntervalId);
+      window.clearInterval(timer);
+      window.removeEventListener(POS_HOST_BACK, read);
     };
   }, []);
 
   const connectivity = useMemo<{ label: string; tone: Tone }>(() => {
-    if (!netOk || !backendOk)
-      return { label: t('adminLayout.connPoor'), tone: 'danger' };
+    if (!reachable) return { label: t('common.offline'), tone: 'danger' };
     const dt = latencyMs ?? 0;
     if (dt >= 900) return { label: t('adminLayout.connPoor'), tone: 'danger' };
     if (dt >= 300) return { label: t('adminLayout.connGood'), tone: 'warn' };
     return { label: t('adminLayout.connGreat'), tone: 'accent' };
-  }, [netOk, backendOk, latencyMs, t]);
+  }, [reachable, latencyMs, t]);
 
   useEffect(() => {
     let cancelled = false;
@@ -217,16 +181,14 @@ export default function AdminLayout() {
     return match ? t(match.labelKey) : t('adminLayout.overview');
   }, [location.pathname, navItems, t]);
 
-  const connectivityTitle = !netOk
-    ? t('common.offline')
-    : !backendOk
-      ? t('adminLayout.connCannotReach')
-      : checkedAt
-        ? t('adminLayout.connLatencyWithLast', {
-            ms: latencyMs ?? 0,
-            when: new Date(checkedAt).toLocaleTimeString(),
-          })
-        : t('adminLayout.connLatencyTooltip', { ms: latencyMs ?? 0 });
+  const connectivityTitle = !reachable
+    ? t('common.tillUnreachable')
+    : checkedAt
+      ? t('adminLayout.connLatencyWithLast', {
+          ms: latencyMs ?? 0,
+          when: formatTimeShort(checkedAt),
+        })
+      : t('adminLayout.connLatencyTooltip', { ms: latencyMs ?? 0 });
 
   const signOut = async () => {
     try {
@@ -249,7 +211,10 @@ export default function AdminLayout() {
   }
 
   return (
-    <div className="admin-app pos-app pos-app--mobile-tabs flex h-screen min-h-0 text-gray-100">
+    <div
+      data-density="compact"
+      className="admin-app pos-app pos-app--mobile-tabs flex h-screen min-h-0 text-gray-100"
+    >
       <DocumentMeta title={t('adminLayout.panelTitle')} />
       {/* Desktop sidebar — phones/tablets use the bottom tab bar instead. */}
       <aside
@@ -302,7 +267,7 @@ export default function AdminLayout() {
               </span>
               <button
                 type="button"
-                className="pos-icon-btn shrink-0 hover:!bg-rose-500/12 hover:!text-rose-300"
+                className="pos-icon-btn shrink-0 hover:!bg-danger-soft hover:!text-danger"
                 onClick={signOut}
                 title={t('common.logout')}
                 aria-label={t('common.logout')}
@@ -316,16 +281,16 @@ export default function AdminLayout() {
                 {initials(me?.displayName || 'A')}
               </span>
               <div className="min-w-0 flex-1">
-                <div className="truncate text-[13px] font-medium text-gray-100">
+                <div className="truncate text-ui font-medium text-gray-100">
                   {me?.displayName || t('adminLayout.panelTitle')}
                 </div>
-                <div className="truncate text-[11px] text-gray-500">
+                <div className="truncate text-2xs text-gray-500">
                   {String(me?.role || 'ADMIN')}
                 </div>
               </div>
               <button
                 type="button"
-                className="pos-icon-btn shrink-0 hover:!bg-rose-500/12 hover:!text-rose-300"
+                className="pos-icon-btn shrink-0 hover:!bg-danger-soft hover:!text-danger"
                 onClick={signOut}
                 title={t('common.logout')}
                 aria-label={t('common.logout')}
@@ -351,7 +316,9 @@ export default function AdminLayout() {
           </h1>
 
           <div className="flex shrink-0 items-center gap-1.5">
-            <StatusLights onOpenReviews={() => setReviewsOpen(true)} />
+            {reachable ? (
+              <StatusLights onOpenReviews={() => setReviewsOpen(true)} />
+            ) : null}
             <FiscalReviewDialog
               open={reviewsOpen}
               onClose={() => setReviewsOpen(false)}
@@ -380,7 +347,7 @@ export default function AdminLayout() {
               >
                 <IconBell />
                 {unreadCount > 0 && (
-                  <span className="absolute right-1.5 top-1.5 flex min-w-[14px] items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-bold leading-[14px] text-white tabular">
+                  <span className="absolute right-1.5 top-1.5 flex min-w-[14px] items-center justify-center rounded-full bg-danger-strong px-1 text-2xs font-bold leading-[14px] text-danger-on tabular">
                     {unreadCount > 9 ? '9+' : unreadCount}
                   </span>
                 )}
@@ -391,12 +358,12 @@ export default function AdminLayout() {
                   tabIndex={-1}
                 >
                   <div className="flex items-center justify-between gap-3 border-b border-white/7 px-3 py-2.5">
-                    <div className="text-[13px] font-semibold text-gray-100">
+                    <div className="text-ui font-semibold text-gray-100">
                       {t('common.notifications')}
                     </div>
                     {unreadCount > 0 && (
                       <button
-                        className="rounded px-1 text-[12px] font-medium text-gray-400 hover:text-gray-100"
+                        className="rounded px-1 text-xs font-medium text-gray-400 hover:text-gray-100"
                         style={{ minHeight: 0 }}
                         type="button"
                         onClick={async () => {
@@ -431,7 +398,7 @@ export default function AdminLayout() {
 
             <button
               type="button"
-              className="pos-icon-btn hover:!bg-rose-500/12 hover:!text-rose-300 lg:hidden"
+              className="pos-icon-btn hover:!bg-danger-soft hover:!text-danger lg:hidden"
               onClick={signOut}
               title={t('common.logout')}
               aria-label={t('common.logout')}
@@ -440,6 +407,15 @@ export default function AdminLayout() {
             </button>
           </div>
         </header>
+
+        {reachable ? null : (
+          <div
+            role="alert"
+            className="safe-x shrink-0 border-b border-warning-line bg-warning-soft px-4 py-2 text-center text-ui text-warning-on"
+          >
+            {t('adminLayout.tillAway')}
+          </div>
+        )}
 
         <main
           className={cn(

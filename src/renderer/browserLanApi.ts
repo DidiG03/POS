@@ -11,6 +11,10 @@ import {
 } from './utils/backendHost';
 import { isHostOrAdminRole, jwtRole } from '@shared/jwtRole';
 import {
+  lanRequestAttempts,
+  lanRequestTimeoutMs,
+} from './utils/lanRequestLimits';
+import {
   getPreferredScheme,
   isSseHealthy,
   lanBases,
@@ -18,10 +22,7 @@ import {
   noteSseEvent,
   recordFailure,
   recordSuccess,
-  readRetryAttempts,
   setPreferredScheme,
-  isHostUnreachable,
-  heartbeatTimeoutMs,
 } from './utils/netQuality';
 import {
   POS_CACHE,
@@ -189,19 +190,8 @@ export function installBrowserLanApi(): void {
   }
 
   const pickBackend = () => {
-    // Side effects for URL params + mobile shell detection; resolution lives in
-    // `resolveBackendHost()` so every HTTP call uses the same host source.
-    try {
-      const params = new URLSearchParams(window.location.search);
-      const backParam = params.get('backend');
-      const httpParam = params.get('http');
-      const httpsParam = params.get('https');
-      if (backParam) localStorage.setItem('pos_backend_host', backParam);
-      if (httpParam) localStorage.setItem('pos_backend_http', httpParam);
-      if (httpsParam) localStorage.setItem('pos_backend_https', httpsParam);
-    } catch {
-      // ignore
-    }
+    // Mobile shell detection. The host itself, address-bar override included,
+    // comes from `resolveBackendHost()` so every HTTP call uses one source.
     IS_NATIVE_SHELL =
       Boolean(import.meta.env.VITE_MOBILE_TARGET) ||
       Boolean(import.meta.env.VITE_ADMIN_MOBILE_TARGET) ||
@@ -209,31 +199,6 @@ export function installBrowserLanApi(): void {
     return resolveBackendHost();
   };
   pickBackend();
-  /**
-   * Tablets on LAN Wi‑Fi often need more than 5s; desktops stay snappy.
-   *
-   * Budget phones are the real constraint, not the link: a mid-range Android
-   * can spend a second or more just parsing a floor snapshot while four polls
-   * are in flight, and a 5s ceiling aborted reads the host had already
-   * answered. Every one of those aborts feeds `recordFailure()`, which trips
-   * `isLinkDegraded()` and stretches all polling to 12s — so a phone that was
-   * merely busy ended up looking offline and serving stale tables.
-   */
-  const CLIENT_TIMEOUT_MS = IS_NATIVE_SHELL ? 15_000 : 4_000;
-  const CLIENT_GET_TIMEOUT_MS = IS_NATIVE_SHELL ? 10_000 : 3_000;
-  /**
-   * `/print/*` hits the host, then fiskalizimi, then TCP to the printer.
-   *
-   * This MUST stay above the host's worst case or we abort a payment the
-   * host is still working on: `easyPosRequest` allows 3 attempts at a 20s
-   * timeout with 1s+2s backoff (~63s) before the receipt is even
-   * dispatched. The host's fiscal claim makes an early abort safe rather
-   * than duplicating an invoice, but aborting still turns a slow payment
-   * into a queued retry the waiter has to wait out.
-   */
-  const LAN_PRINT_TIMEOUT_MS = 90_000;
-  /** Reads while the till is known to be unreachable. */
-  const UNREACHABLE_GET_TIMEOUT_MS = 2_500;
 
   function companionLanApi():
     | {
@@ -295,8 +260,8 @@ export function installBrowserLanApi(): void {
 
   async function fetchWithTimeout(
     input: RequestInfo | URL,
-    init?: RequestInit,
-    timeoutMs = CLIENT_TIMEOUT_MS,
+    init: RequestInit,
+    timeoutMs: number,
   ) {
     const companion = companionLanApi();
     if (companion?.lanFetch) {
@@ -315,9 +280,9 @@ export function installBrowserLanApi(): void {
             host: backend.connectHost || backend.host,
             httpPort: Number(backend.httpPort) || 3333,
             path,
-            method: init?.method,
-            headers: headersToRecord(init?.headers as any),
-            body: typeof init?.body === 'string' ? init.body : undefined,
+            method: init.method,
+            headers: headersToRecord(init.headers as any),
+            body: typeof init.body === 'string' ? init.body : undefined,
             timeoutMs,
           });
           return new Response(result.body, {
@@ -793,8 +758,8 @@ export function installBrowserLanApi(): void {
   async function fetchWithRetry(
     url: string,
     init: RequestInit,
-    attempts = 2,
-    timeoutMs = CLIENT_TIMEOUT_MS,
+    attempts: number,
+    timeoutMs: number,
   ) {
     let lastErr: any = null;
     const tries = Math.max(1, attempts);
@@ -930,59 +895,6 @@ export function installBrowserLanApi(): void {
     }
   }
 
-  // Writes that must never be sent twice (a retried void or ledger rebuild
-  // would report a failure) and may take a while on the till.
-  const VAULT_MAINTENANCE_PATHS = new Set([
-    '/admin/correct-sale',
-    '/vault/repair',
-    '/vault/disable',
-    '/vault/enable',
-  ]);
-
-  function lanRequestTimeoutMs(path: string, method: string): number {
-    const pathname = String(path || '').split('?')[0];
-    if (pathname === '/auth/login' || pathname === '/pairing/verify') {
-      return IS_NATIVE_SHELL ? 12_000 : 6_000;
-    }
-    // Heartbeat: 3 s on a good link, longer on a slow one, so a slow
-    // answer is not a miss (`heartbeatTimeoutMs`).
-    if (pathname === '/health') return heartbeatTimeoutMs();
-    if (VAULT_MAINTENANCE_PATHS.has(pathname)) {
-      // Rebuilding the ledger copies every row; a busy till takes a while.
-      return 180_000;
-    }
-    if (pathname.startsWith('/admin/updates/')) {
-      // Check/download start work on the till and return; still allow GitHub
-      // a few seconds. Install may drop the socket when POS restarts.
-      return 15_000;
-    }
-    if (path.includes('/print')) return LAN_PRINT_TIMEOUT_MS;
-    if (method === 'GET' || method === 'HEAD') {
-      // Once the till has stopped answering, a read fails fast instead of
-      // holding the floor plan blank for 10 s per try (`isHostUnreachable`).
-      return isHostUnreachable()
-        ? UNREACHABLE_GET_TIMEOUT_MS
-        : CLIENT_GET_TIMEOUT_MS;
-    }
-    return CLIENT_TIMEOUT_MS;
-  }
-
-  function lanRequestAttempts(path: string, method: string): number {
-    const pathname = String(path || '').split('?')[0];
-    if (
-      pathname === '/auth/login' ||
-      pathname === '/pairing/verify' ||
-      pathname === '/health'
-    )
-      return 1;
-    // Never repeat a ledger rebuild: the second run would report a failure.
-    if (VAULT_MAINTENANCE_PATHS.has(pathname)) return 1;
-    if (method === 'GET' || method === 'HEAD') {
-      return isHostUnreachable() ? 1 : readRetryAttempts();
-    }
-    return 2;
-  }
-
   function lanBasesForPath(path: string): string[] {
     const pathname = String(path || '').split('?')[0];
     const all = lanBases(getHttpBase(), getHttpsBase());
@@ -1040,7 +952,7 @@ export function installBrowserLanApi(): void {
     if (cachedGet?.etag && (method === 'GET' || method === 'HEAD')) {
       headers['If-None-Match'] = cachedGet.etag;
     }
-    const timeoutMs = lanRequestTimeoutMs(path, method);
+    const timeoutMs = lanRequestTimeoutMs(path, method, IS_NATIVE_SHELL);
     const attempts = lanRequestAttempts(path, method);
     const bases = lanBasesForPath(path);
 
@@ -1249,8 +1161,34 @@ export function installBrowserLanApi(): void {
         setToken(null);
         return true;
       },
-      // No per-waiter fiskalizimi switch on phones and browsers (QA v0.2.104
-      // #4): it is on the till only, behind an admin's PIN.
+      // Per-waiter fiskalizimi switch from the phone (hold the name in the
+      // header for 5 s). The till checks an admin's PIN with the phone
+      // lockouts and logs who approved it (`/auth/user-fiscal`,
+      // `waiterFiscal.ts`). A refusal comes back as a result, not a throw.
+      async manageUserFiscal(input: {
+        userId: number;
+        managerPin: string;
+        enabled?: boolean;
+      }) {
+        try {
+          return await goLan('/auth/user-fiscal', {
+            method: 'POST',
+            body: JSON.stringify(input),
+          });
+        } catch (e) {
+          if (e instanceof HttpError) {
+            const code = String((e.data as any)?.code || e.code || '');
+            if (e.status === 429 || code === 'LOCKED') {
+              return { ok: false, code: 'LOCKED' };
+            }
+            if (e.status === 401 || e.status === 403 || code === 'WRONG_PIN') {
+              return { ok: false, code: 'WRONG_PIN' };
+            }
+            if (code) return { ok: false, code };
+          }
+          throw e;
+        }
+      },
       async listUsers(_input?: { includeAdmins?: boolean }) {
         if ((window as any).__ADMIN_APP__) {
           const token = getToken();
@@ -1360,6 +1298,7 @@ export function installBrowserLanApi(): void {
                 kind: 'TEST',
                 message:
                   'Printer test failed. Check power/paper and the IP/port settings.',
+                messageKey: 'printer.msg.testFailed',
                 detail: err || undefined,
                 at: Date.now(),
               },
@@ -1598,26 +1537,8 @@ export function installBrowserLanApi(): void {
         // Return the host body so fiscal `{ ok: false, code, permanent }`
         // is not collapsed to a bare `false` (that used to look like a
         // printer hiccup and close the table).
-        if (r && typeof r === 'object' && (r as any).ok === false) {
-          return r;
-        }
-        const printed = r && typeof r === 'object' ? (r as any).printed : true;
-        if (r && (r as any).ok === true && printed === false) {
-          const isPay =
-            String(input?.meta?.kind || '').toUpperCase() === 'PAYMENT';
-          window.dispatchEvent(
-            new CustomEvent('printer:event', {
-              detail: {
-                level: 'warn',
-                kind: isPay ? 'receipt' : 'PRINT',
-                message: isPay
-                  ? 'Payment recorded. Receipt will print when the printer is back.'
-                  : 'Order sent. Kitchen printer will retry.',
-                at: Date.now(),
-              },
-            }),
-          );
-        }
+        // Whether the slip came out is in the answer too (`printOutcome.ts`);
+        // the screen that asked says it.
         return r && typeof r === 'object' ? r : { ok: true };
       },
     },
@@ -1694,7 +1615,7 @@ export function installBrowserLanApi(): void {
           body: JSON.stringify({}),
         });
       },
-      async restore(input: { name: string }) {
+      async restore(input: { name: string; recoveryKey?: string }) {
         return await goLan('/backups/restore', {
           method: 'POST',
           body: JSON.stringify(input ?? {}),
@@ -1756,6 +1677,7 @@ export function installBrowserLanApi(): void {
         const q = new URLSearchParams();
         if (input?.startIso) q.set('startIso', String(input.startIso));
         if (input?.endIso) q.set('endIso', String(input.endIso));
+        if (input?.openOnly) q.set('open', '1');
         const suffix = q.toString() ? `?${q.toString()}` : '';
         return await goLan('/admin/shifts' + suffix);
       },

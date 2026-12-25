@@ -58,7 +58,16 @@ export function parseOptionalIsoDate(raw: unknown, name: string): OptionalDate {
  */
 export const MAX_EVENT_STREAMS_PER_DEVICE = 6;
 
-export type EventStreamClient = { userId: number; remoteIp?: string };
+/**
+ * Most sign-in screens one address may keep live. Higher than for one user:
+ * nobody is signed in yet, so every phone behind one router or access point
+ * counts as the same address, and a low limit would have them cut each
+ * other off all evening.
+ */
+export const MAX_SIGN_IN_STREAMS_PER_ADDRESS = 40;
+
+/** `userId` is null on the sign-in screen, before anyone has signed in. */
+export type EventStreamClient = { userId: number | null; remoteIp?: string };
 
 /**
  * The streams to close before a new one opens, oldest first, so the user
@@ -67,7 +76,7 @@ export type EventStreamClient = { userId: number; remoteIp?: string };
  */
 export function eventStreamsToClose<T extends EventStreamClient>(
   clients: Iterable<T>,
-  userId: number,
+  userId: number | null,
   remoteIp: string,
   max: number = MAX_EVENT_STREAMS_PER_DEVICE,
 ): T[] {
@@ -79,6 +88,21 @@ export function eventStreamsToClose<T extends EventStreamClient>(
   }
   const excess = same.length + 1 - Math.max(1, max);
   return excess > 0 ? same.slice(0, excess) : [];
+}
+
+/** End these streams and forget them. */
+export function closeEventStreams<T extends { res: { end: () => unknown } }>(
+  clients: Set<T>,
+  stale: T[],
+): void {
+  for (const client of stale) {
+    clients.delete(client);
+    try {
+      client.res.end();
+    } catch {
+      // already closed
+    }
+  }
 }
 
 /**

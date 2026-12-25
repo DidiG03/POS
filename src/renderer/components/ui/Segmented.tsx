@@ -53,7 +53,7 @@ export function Segmented<T extends string | number>({
             className={cn(
               'pos-segment',
               active && 'pos-segment--active',
-              size === 'sm' && 'px-2 py-1 text-[12px]',
+              size === 'sm' && 'px-2 py-1 text-xs',
               block && 'flex-1',
               opt.disabled && 'pointer-events-none opacity-40',
             )}
@@ -63,7 +63,7 @@ export function Segmented<T extends string | number>({
             {typeof opt.count === 'number' ? (
               <span
                 className={cn(
-                  'tabular text-[11px]',
+                  'tabular text-2xs',
                   active ? 'text-gray-400' : 'text-gray-500',
                 )}
               >

@@ -73,8 +73,11 @@ const api: Api = {
   },
   admin: {
     getOverview: () => ipcRenderer.invoke('admin:getOverview'),
-    listShifts: (input?: { startIso?: string; endIso?: string }) =>
-      ipcRenderer.invoke('admin:listShifts', input || {}),
+    listShifts: (input?: {
+      startIso?: string;
+      endIso?: string;
+      openOnly?: boolean;
+    }) => ipcRenderer.invoke('admin:listShifts', input || {}),
     listTicketCounts: (input?: { startIso?: string; endIso?: string }) =>
       ipcRenderer.invoke('admin:listTicketCounts', input),
     listTicketsByUser: (
@@ -170,7 +173,7 @@ const api: Api = {
     list: () => ipcRenderer.invoke('backups:list'),
     autoStatus: () => ipcRenderer.invoke('backups:autoStatus'),
     create: () => ipcRenderer.invoke('backups:create'),
-    restore: (input: { name: string }) =>
+    restore: (input: { name: string; recoveryKey?: string }) =>
       ipcRenderer.invoke('backups:restore', input),
   },
   reports: {

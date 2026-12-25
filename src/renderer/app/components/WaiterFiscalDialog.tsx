@@ -4,12 +4,13 @@ import type { UserFiscalResult } from '@shared/ipc';
 import { sanitizePinInput } from '@shared/staffPin';
 import { Button, Modal, Switch } from '../../components/ui';
 import { toast } from '../../stores/toasts';
+import { errorMessage } from '../../utils/errorMessage';
 
 /**
- * Per-waiter fiskalizimi switch on the till, opened by holding the name in
- * the header for five seconds. An admin's PIN unlocks it (checked by the
- * till); the switch then turns fiskalizimi off or on for the payments that
- * person takes. Their sales with it off are kept as not yet fiscalised.
+ * Per-waiter fiskalizimi switch (till and phone), opened by holding the
+ * name in the header for five seconds. An admin's PIN unlocks it (checked
+ * by the till); the switch then turns fiskalizimi off or on for the
+ * payments that person takes.
  */
 export function WaiterFiscalDialog({
   staff,
@@ -52,7 +53,7 @@ export function WaiterFiscalDialog({
         ...(next === undefined ? {} : { enabled: next }),
       });
     } catch (e: any) {
-      toast.error(String(e?.message || '') || t('login.waiterFiscal.failed'));
+      toast.error(errorMessage(e, t('login.waiterFiscal.failed')));
       return null;
     }
   };
@@ -154,10 +155,10 @@ export function WaiterFiscalDialog({
       ) : (
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <div className="text-[14px] font-medium text-gray-100">
+            <div className="text-sm font-medium text-gray-100">
               {t('login.waiterFiscal.label')}
             </div>
-            <div className="text-[12px] text-[color:var(--pos-fg-muted)]">
+            <div className="text-xs text-[color:var(--pos-fg-muted)]">
               {enabled
                 ? t('login.waiterFiscal.onHint')
                 : t('login.waiterFiscal.offHint')}

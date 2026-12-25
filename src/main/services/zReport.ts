@@ -196,13 +196,6 @@ export function correctionCashRefundCents(c: {
   );
 }
 
-/** A correction that handed cash back (any of it). */
-export function correctionIsCashRefund(
-  c: Parameters<typeof correctionCashRefundCents>[0],
-): boolean {
-  return correctionCashRefundCents(c) > 0;
-}
-
 type Stored = { number: number; to: string };
 
 async function readJson<T>(

@@ -18,7 +18,13 @@ import {
   type Argon2Params,
   type WrappedKey,
 } from './crypto';
-import { isOsUnlockAvailable, unwrapDekFromOs, wrapDekForOs } from './osUnlock';
+import {
+  isOsUnlockAvailable,
+  unwrapDekFromOs,
+  unwrapTextFromOs,
+  wrapDekForOs,
+  wrapTextForOs,
+} from './osUnlock';
 import { secureDelete, secureDeleteSqliteGroup } from './secureDelete';
 import {
   VAULT_VERSION,
@@ -38,8 +44,8 @@ import {
   isPlaintextSqlite,
   looksLikeSqliteCiphertext,
   openLibsql,
+  proveCopy,
   sqliteIntegrityCheck,
-  sqliteRowCounts,
   verifyEncryptedSqlite,
 } from './sqliteCipher';
 import {
@@ -111,8 +117,16 @@ export function peekPendingRecoveryKey(): string | null {
   return pendingRecoveryKey;
 }
 
-export function ackPendingRecoveryKey(): void {
+/** The owner has saved the recovery key: stop keeping and showing it. */
+export function ackPendingRecoveryKey(userData = vaultUserData()): void {
   pendingRecoveryKey = null;
+  try {
+    const vault = readVaultFile(userData);
+    if (!vault?.unsavedRecovery) return;
+    writeVaultFile(userData, { ...vault, unsavedRecovery: undefined });
+  } catch (e) {
+    console.error('[vault] the recovery key will be shown again:', e);
+  }
 }
 
 export function getVaultPrefs(opts?: {
@@ -194,6 +208,7 @@ function persistVault(userData: string, vault: VaultFile, dek: Buffer): void {
     recovery: vault.recovery,
     unlockMode: 'os',
     os: osBlob ? { provider: 'safeStorage', blob: osBlob } : undefined,
+    unsavedRecovery: vault.unsavedRecovery,
   };
   // Keep an older wrap only while this PC cannot store the key itself.
   if (!osBlob && vault.passphrase) {
@@ -297,6 +312,7 @@ async function setupVaultWithOsOp(opts?: {
     recovery: await wrapKey(recoveryBytes, dek, kdf),
     unlockMode: 'os',
     os: { provider: 'safeStorage', blob: osBlob },
+    unsavedRecovery: wrapTextForOs(recoveryKey) ?? undefined,
   };
 
   // The key goes to disk before the plaintext ledger is encrypted and
@@ -351,6 +367,9 @@ export async function tryUnlockWithOs(opts?: {
   } catch {
     unlockedDek = null;
     return false;
+  }
+  if (vault.unsavedRecovery) {
+    pendingRecoveryKey = unwrapTextFromOs(vault.unsavedRecovery);
   }
   // Rewriting vault.json on every start put the ledger key at risk of a
   // power cut on every boot; only migrate files that need it.
@@ -421,7 +440,11 @@ async function unlockVaultOp(
     return { ok: false, error: vaultOpError(e) };
   }
   try {
-    persistVault(userData, vault, dek);
+    // Whoever typed the recovery key has it.
+    const known = recoveryDek
+      ? { ...vault, unsavedRecovery: undefined }
+      : vault;
+    persistVault(userData, known, dek);
   } catch (e) {
     // The ledger is already open. Rewriting vault.json (OS Keychain wrap)
     // must not send the owner back to "could not open the till".
@@ -491,10 +514,12 @@ async function materializeEncryptedDb(
     destFile: dest,
     encryptionKey,
   });
-  const ok = await verifyEncryptedSqlite(dest, encryptionKey);
-  if (!ok) {
+  // The original is shredded below, so the copy is read back in full first.
+  try {
+    await proveCopy(dbFile, undefined, dest, encryptionKey);
+  } catch (e) {
     secureDelete(dest);
-    throw new Error('Failed to verify encrypted copy');
+    throw e;
   }
 
   const leftover = `${dbFile}.plaintext-old`;
@@ -624,32 +649,6 @@ function describeError(e: unknown): string {
     .filter(Boolean)
     .slice(-1)[0]
     .slice(0, 300);
-}
-
-async function proveCopy(
-  source: string,
-  sourceKey: string | undefined,
-  copy: string,
-  copyKey: string | undefined,
-): Promise<number> {
-  const check = await sqliteIntegrityCheck(copy, copyKey);
-  if (check.length !== 1 || check[0] !== 'ok') {
-    throw new Error(`the new copy failed its check: ${check[0] || 'unknown'}`);
-  }
-  const [before, after] = await Promise.all([
-    sqliteRowCounts(source, sourceKey),
-    sqliteRowCounts(copy, copyKey),
-  ]);
-  let rows = 0;
-  for (const [table, n] of Object.entries(before)) {
-    if (after[table] !== n) {
-      throw new Error(
-        `the new copy has ${after[table] ?? 0} rows in ${table}, expected ${n}`,
-      );
-    }
-    rows += n;
-  }
-  return rows;
 }
 
 export async function repairLedger(opts?: {

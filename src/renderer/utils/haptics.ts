@@ -31,6 +31,18 @@ function nativeBridge(): NativeHapticsBridge | null {
   return bridge && typeof bridge.tap === 'function' ? bridge : null;
 }
 
+function platform(): string {
+  try {
+    return (
+      (
+        window as unknown as { Capacitor?: { getPlatform?: () => string } }
+      ).Capacitor?.getPlatform?.() || ''
+    );
+  } catch {
+    return '';
+  }
+}
+
 function isNativeShell(): boolean {
   const cap = (
     window as unknown as {
@@ -91,6 +103,20 @@ export function haptic(kind: HapticKind = 'medium'): void {
   }
 
   if (!pluginReady) return;
+  // iPhone: the Taptic engine's impact ticks. Haptics.vibrate() there is
+  // the full ring buzz whatever the duration, too much for every tap.
+  if (platform() === 'ios') {
+    const style =
+      kind === 'heavy'
+        ? ImpactStyle.Heavy
+        : kind === 'medium'
+          ? ImpactStyle.Medium
+          : ImpactStyle.Light;
+    void Haptics.impact({ style }).catch(() => {
+      /* no taptic engine */
+    });
+    return;
+  }
   const duration = kind === 'heavy' ? 55 : kind === 'medium' ? 45 : 35;
   void Haptics.vibrate({ duration }).catch(() => {
     const style =

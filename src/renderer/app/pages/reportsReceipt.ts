@@ -159,7 +159,8 @@ export function buildReportPrintPayload(
   const tableLabel = String(ticket.tableLabel || '').trim() || '—';
   const isPaid = String(ticket.kind || '').toUpperCase() === 'PAID';
   const vatEnabled = ticket.vatEnabled !== false;
-  const total = Number(ticket.total || 0);
+  // Not 0 when the caller has no total: the till would print that 0.
+  const total = ticket.total == null ? NaN : Number(ticket.total);
   const discountAmount = Number(ticket.discountAmount || 0);
   const serviceChargeAmount = Number(ticket.serviceChargeAmount || 0);
   const discountType = String(ticket.discountType || '').toUpperCase();

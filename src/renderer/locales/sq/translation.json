@@ -15,6 +15,7 @@
     "close": "Mbyll",
     "confirm": "Konfirmo",
     "retry": "Riprovo",
+    "notLoaded": "Nuk u ngarkua",
     "save": "Ruaj",
     "saving": "Duke ruajtur…",
     "loading": "Duke u ngarkuar…",
@@ -77,11 +78,14 @@
     "toastWarning": "Kontrollo këtë",
     "toastError": "Diçka shkoi keq",
     "tillOnly": "Kjo mund të bëhet vetëm në vetë arkën. Hap Admin në kompjuterin e arkës dhe bëje aty.",
+    "tillUnreachable": "Arka nuk arrihet. Kontrollo që është e ndezur dhe në të njëjtin Wi-Fi.",
+    "tillTimeout": "Arka vonoi shumë të përgjigjet. Nëse po ruaje diçka, kontrollo nëse u krye para se ta provosh sërish.",
     "notificationsStale": "Jashtë linje: numri i fundit i njohur",
     "toastDetails": "Detajet",
     "actionFailed": "Nuk u krye. Provo sërish.",
     "viewMore": "Shiko më shumë",
-    "viewLess": "Shiko më pak"
+    "viewLess": "Shiko më pak",
+    "clear": "Pastro"
   },
   "failedSync": {
     "dismissAllConfirm": "Të hidhen të {{count}} veprimet e padërguara? Porositë, anulimet dhe pagesat në këtë listë nuk do të arrijnë në arkë.",
@@ -139,6 +143,7 @@
     "setupBody": "Faturat në këtë kompjuter mbeten të enkriptuara. Pas kësaj, arka hapet me hyrjen e Windows ose Mac në këtë kompjuter. PIN-et e stafit janë të ndara.",
     "setupHint": "Do të shfaqet një çelës rikuperimi. Ruaje jashtë këtij kompjuteri. Është mënyra e vetme për të hapur faturat nëse ndërrohet ky PC.",
     "create": "Enkripto këtë arkë",
+    "creating": "Duke enkriptuar faturat. Me shumë fatura kjo mund të zgjasë një ose dy minuta. Lëre OneTap hapur.",
     "recoveryTitle": "Ruaje këtë çelës rikuperimi",
     "recoveryBody": "Nëse ndërrohet ky PC ose rivendoset hyrja e Windows/Mac, ky çelës është mënyra e vetme për të hapur faturat. Mbaje jashtë këtij kompjuteri — foto në telefon ose letër në një kasafortë.",
     "wroteItDown": "E ruajta këtë çelës rikuperimi diku që nuk është ky kompjuter",
@@ -292,9 +297,10 @@
     "printerJobFailed": "Nuk u printua te printeri {{printer}}.",
     "printerJobReprint": "Riprinto",
     "printerJobReprintFailed": "Nuk u riprintua. Kontrolloni printerin dhe provoni përsëri.",
-    "tillUnreachable": "Arka nuk arrihet. Kontrolloni që është e ndezur dhe në të njëjtin Wi-Fi.",
     "queuedWaiting_one": "{{count}} porosi ose pagesë është ruajtur në këtë telefon dhe do dërgohet kur arka të kthehet.",
-    "queuedWaiting_other": "{{count}} porosi ose pagesa janë ruajtur në këtë telefon dhe do dërgohen kur arka të kthehet."
+    "queuedWaiting_other": "{{count}} porosi ose pagesa janë ruajtur në këtë telefon dhe do dërgohen kur arka të kthehet.",
+    "navWithUnread_one": "{{label}}, {{count}} i palexuar",
+    "navWithUnread_other": "{{label}}, {{count}} të palexuara"
   },
   "adminLayout": {
     "panelTitle": "Admin",
@@ -308,7 +314,7 @@
     "connPoor": "E dobët",
     "connGood": "E mirë",
     "connGreat": "E shkëlqyer",
-    "connCannotReach": "Nuk arrin POS në server",
+    "tillAway": "Arka nuk arrihet. Ajo që shfaqet më poshtë mund të jetë e vjetër.",
     "connLatency": "Vonesa: {{ms}}ms{{extra}}",
     "connLatencyTooltip": "Vonesa: {{ms}} ms",
     "connLatencyWithLast": "Vonesa: {{ms}} ms • Kontrolluar: {{when}}",
@@ -418,23 +424,25 @@
     "firstAdminCreating": "Duke krijuar…",
     "firstAdminCreated": "Admini u krijua. Zgjidhe më poshtë dhe shkruaj PIN-in.",
     "firstAdminCreateFailed": "Krijimi i adminit dështoi",
-    "firstAdminOnTill": "Krijo administratorin e parë në vetë arkën. Pas kësaj mund të hysh nga kjo pajisje.",
+    "firstAdminOnTill": "Krijo administratorin e parë te OneTap Admin në kompjuterin e arkës. Pas kësaj mund të hysh nga kjo pajisje.",
     "admins": "Administratorët",
     "notClockedIn": "Nuk je në turn",
     "clockedIn": "Në turn",
     "noStaffSync": "Ende nuk ka kamarierë ose kasierë. Hyr me OneTap Admin, pastaj shto stafin atje.",
     "waitingForAdminSetup": "Kasa u hap. Krijo administratorin e parë tani.",
-    "waitingForAdminSetupHelp": "Hap OneTap Admin në një telefon në këtë Wi-Fi, skano këtë kasë, pastaj krijo admin-in e parë me emër dhe PIN.",
+    "waitingForAdminSetupHelp": "Instalo OneTap Admin në këtë kompjuter, hape dhe krijo admin-in e parë me emër dhe PIN. Pas kësaj mund ta përdorësh OneTap Admin edhe në telefon.",
     "loadingStaff": "Duke ngarkuar stafin…",
     "noAdminUsersShort": "Nuk ka administratorë",
     "loginSubmit": "Hyr",
     "pinPlaceholder": "PIN",
+    "pinPad": "Tastiera e PIN-it",
+    "pinBackspace": "Fshi shifrën",
     "waiterFiscal": {
       "title": "Fiskalizimi për {{name}}",
       "enterPin": "Duhet PIN-i i një administratori për të ndryshuar fiskalizimin për {{name}}.",
       "label": "Fiskalizimi",
       "onHint": "Pagesat e këtij kamarieri raportohen në tatime.",
-      "offHint": "Pagesat e këtij kamarieri NUK dërgohen menjëherë në tatime: secila mbetet e pafiskalizuar, për kontroll dhe fiskalizim.",
+      "offHint": "Pagesat e këtij kamarieri regjistrohen pa fiskalizim. NUK dërgohen në tatime, as pasi fiskalizimi të aktivizohet përsëri.",
       "turnedOn": "Fiskalizimi u aktivizua për {{name}}",
       "turnedOff": "Fiskalizimi u çaktivizua për {{name}}",
       "done": "U krye",
@@ -455,7 +463,12 @@
     "invalidPinAttemptsLeft_other": "PIN i pasaktë. Edhe {{count}} përpjekje në këtë pajisje para se hyrja të bllokohet.",
     "pairDevice": "Lidh këtë pajisje",
     "pairDeviceHint": "Kjo pajisje nuk është lidhur ende me arkën. Shkruani kodin e lidhjes që shfaqet te Admin.",
-    "pairDeviceFailed": "Kodi i lidhjes nuk u pranua. Kontrollojeni te Admin dhe provoni sërish."
+    "pairDeviceFailed": "Kodi i lidhjes nuk u pranua. Kontrollojeni te Admin dhe provoni sërish.",
+    "pairHeader": "Lidh pajisjen",
+    "pairTitle": "Lidhe këtë pajisje me arkën",
+    "pairBody": "Kodi i çiftimit gjendet te Admin → Cilësime → LAN / Tabletat.",
+    "pairingCodeLabel": "Kodi i çiftimit",
+    "nobodyClockedIn": "Askush nuk është në turn ende"
   },
   "routes": {
     "loading": "Duke u ngarkuar…",
@@ -466,7 +479,7 @@
     "loadingStats": "Duke ngarkuar statistikat…",
     "loadFailed": "Nuk u ngarkuan raportet.",
     "loginToView": "Hyni për të parë statistikat tuaja.",
-    "revenueTodayNet": "Tërheqjet (sot, neto)",
+    "revenueTodayNet": "Të ardhurat (sot, neto)",
     "revenueTodayNetShort": "Neto",
     "vatToday": "TVSH (sot)",
     "vatTodayShort": "TVSH",
@@ -516,7 +529,8 @@
     "daySummaryFailed": "Nuk u printua përmbledhja e ditës",
     "fiscalRegistered": "FISKALIZUAR",
     "fiscalPendingTitle": "FISKALIZIMI NË PRITJE",
-    "fiscalPendingBody": "Fatura do të dërgohet te tatimet kur të kthehet lidhja."
+    "fiscalPendingBody": "Fatura do të dërgohet te tatimet kur të kthehet lidhja.",
+    "voidedListFailed": "Lista e anulimeve nuk u ngarkua."
   },
   "waiterOrders": {
     "title": "Porositë",
@@ -548,7 +562,57 @@
     "flag": {
       "rush": "Urgjent",
       "allergy": "Alergji"
-    }
+    },
+    "displayStation": "Stacioni i ekranit",
+    "displayStationHelp": "Zgjidh cilin stacion gatimi tregon ky ekran. Zgjedhja ruhet për herën tjetër.",
+    "notConnected": "Ende pa lidhje.",
+    "emptyTicket": "Nuk ka artikuj në këtë biletë.",
+    "bumpItem": "Hiq artikullin",
+    "cooking": "Në gatim",
+    "ready": "Gati",
+    "ticketSummary": "Përmbledhja e plotë e biletës",
+    "devBumpMenu": "Kalo (zhvillim)",
+    "displayTitle": "Ekrani · {{station}}",
+    "cookerTitle": "Kuzhinieri · {{title}}",
+    "loadingTicket": "Po ngarkohet bileta…",
+    "updatesOnlyInApp": "Përditësimet ofrohen vetëm në aplikacionin KDS.",
+    "upToDate": "Keni versionin më të fundit.",
+    "updateCheckFailed": "Kontrolli për përditësime dështoi.",
+    "checkingUpdates": "Po kontrollohet…",
+    "checkUpdates": "Kontrollo për përditësime",
+    "ageState": {
+      "fresh": "Në kohë",
+      "warning": "Po vonohet",
+      "late": "Vonë"
+    },
+    "tabs": "Skedat e ekranit të kuzhinës",
+    "tabNew": "Të reja",
+    "tabDone": "Të përfunduara",
+    "hostOff": "Ekrani i kuzhinës është fikur te Admin → Cilësimet → Ekrani i kuzhinës. Porositë vazhdojnë të printohen; ky ekran mbetet bosh derisa të ndizet përsëri.",
+    "previousPage": "Faqja e mëparshme, {{count}} bileta",
+    "nextPage": "Faqja tjetër, edhe {{count}} bileta",
+    "bumpTicket": "Hiq biletën",
+    "theme": "Tema",
+    "themeHelp": "Kalo këtë ekran kuzhine mes të errët dhe të çelët. Zgjedhja ruhet edhe pas rinisjeve dhe përditësimeve.",
+    "cookerScreen": "Ekrani i kuzhinierit (kjo pajisje)",
+    "cookerHelp": "Kuzhina punon me dy hapa: gatimi, pastaj dorëzimi. Ndize te stacioni i kuzhinierit: artikujt shfaqen fillimisht këtu dhe heqja e një rreshti e shënon të gatuar. Lëre fikur te ekrani kryesor i dorëzimit: aty artikujt janë të kyçur derisa kuzhinieri t’i heqë, pastaj bëhen të gjelbër (gati) për heqjen e fundit.",
+    "cookerOn": "Ky ekran është i kuzhinierit. Ekrani kryesor pret që çdo artikull të hiqet këtu para se kamarieri ta marrë.",
+    "app": "Aplikacioni",
+    "appHelp": "Kontrollo për version të ri ose mbyll ekranin e kuzhinës.",
+    "quitApp": "Mbyll KDS",
+    "posConnection": "Lidhja me arkën",
+    "timerColors": "Ngjyrat e kohës",
+    "timerGreen": "E gjelbër",
+    "timerAmber": "Portokalli",
+    "timerRed": "E kuqe",
+    "timerUnder": "nën {{min}} min",
+    "timerOver": "{{min}} min ose më shumë",
+    "thisScreen": "Ky ekran",
+    "firedAgo": "Dërguar para {{time}}",
+    "ticketLoadFailed": "Bileta e plotë nuk u ngarkua. Kontrollo lidhjen me arkën dhe provo sërish.",
+    "clearDoneFailed": "Biletat e përfunduara nuk u pastruan. Provo sërish.",
+    "updateReady": "Versioni {{version}} u shkarkua dhe është gati për instalim.",
+    "updateDownloading": "Ka version të ri {{version}}. Po shkarkohet…"
   },
   "tables": {
     "loading": "Duke ngarkuar tavolinat…",
@@ -564,7 +628,7 @@
     "resetZoomPct": "{{pct}}% • Rivendos",
     "modeOccupied": "Të zëna",
     "modeCovers": "Të ftuar",
-    "modeRevenue": "Tërheqje",
+    "modeRevenue": "Të ardhura",
     "modeTime": "Kohë",
     "statusOpen": "HAPUR",
     "statusFree": "LIRË",
@@ -588,7 +652,16 @@
       "idle": "Pret shumë gjatë",
       "free": "E lirë"
     },
-    "legend": "Ngjyrat e tavolinave"
+    "legend": "Ngjyrat e tavolinave",
+    "a11yLastChange_one": "ndryshimi i fundit para {{count}} minute",
+    "a11yLastChange_other": "ndryshimi i fundit para {{count}} minutash",
+    "summaryBusy_one": "{{count}} e zënë",
+    "summaryBusy_other": "{{count}} të zëna",
+    "summaryFree_one": "{{count}} e lirë",
+    "summaryFree_other": "{{count}} të lira",
+    "summaryIdle_one": "{{count}} pret",
+    "summaryIdle_other": "{{count}} presin",
+    "occupiedLoading": "Arka po vonon të përgjigjet. Tavolinat po ngarkohen ende…"
   },
   "preferences": {
     "loadFailed": "Preferencat nuk u ngarkuan, ndaj nuk u ruajt asgjë. Hapeni sërish këtë faqe dhe provoni përsëri.",
@@ -756,7 +829,7 @@
     "backupNow": "Krijo kopje tani",
     "creating": "Duke krijuar…",
     "refresh": "Rifresko",
-    "help": "Kopjet ruhen në këtë kompjuter POS. Rikthimi do të mbishkruajë bazën aktuale dhe do të rinisë aplikacionin.",
+    "help": "Kopjet ruhen në këtë kompjuter POS. Rikthimi do të mbishkruajë bazën aktuale dhe do të rinisë aplikacionin. Për të rikthyer një kopje nga një USB ose nga një kompjuter tjetër, zgjidh më parë File → Add Backup From… në arkë.",
     "empty": "Ende nuk ka kopje.",
     "restore": "Rikthe",
     "restoreConfirm": "Të rikthehet kopja {{name}}?\n\nKjo do të mbishkruajë bazën aktuale dhe do të rinisë aplikacionin.",
@@ -765,6 +838,9 @@
     "created": "Kopja u krijua.",
     "restoreFailed": "Rikthimi dështoi",
     "restoring": "Duke rikthyer…",
+    "keyTitle": "Duhet çelësi i rikuperimit",
+    "keyBody": "Kjo kopje është bërë nga një arkë tjetër, ose me një çelës që kjo arkë nuk e ka më. Shkruaj çelësin e rikuperimit që u ruajt kur u ngrit ajo arkë.",
+    "keyWrong": "Ky çelës rikuperimi nuk e hap kopjen. Krahasoje me atë që ke ruajtur dhe kontrollo që skedari \"OneTap-backup-key-….json\" ishte në të njëjtën dosje me kopjen kur e shtove.",
     "restoredDev": "U rikthye. Aplikacioni do të mbyllet tani (dev). Ekzekuto sërish \"npm run dev\".",
     "autoTitle": "Kopje rezervë automatike",
     "autoHelp": "Joaktive derisa ta aktivizoni. Kur është aktive: një kopje pas çdo raporti Z dhe çdo disa orë, e kontrolluar pasi shkruhet, e kopjuar në dosjen më poshtë, dhe ruhen më të rejat. Shërbimi nuk e pret.",
@@ -794,7 +870,7 @@
     "disableHelp": "Ruan bazën e të dhënave të arkës pa enkriptim. Përdore në kompjuterët ku baza e enkriptuar dështon me \"disk I/O error\". Stafi hyn përsëri me PIN dhe FileVault / BitLocker vazhdojnë të enkriptojnë diskun e kompjuterit.",
     "disableButton": "Fik mbrojtjen e diskut",
     "disableConfirmTitle": "Të fiket mbrojtja e diskut?",
-    "disableConfirmBody": "Çdo regjistrim kopjohet në një bazë të dhënash pa enkriptim dhe kontrollohet para se arka të kalojë tek ajo. Arka ndalon për disa sekonda deri në një minutë; bëje kur askush nuk po bën shitje. Skedari i enkriptuar ruhet si kopje rezervë. Kopjet rezervë të bëra kur mbrojtja ishte e ndezur mund të rikthehen vetëm pasi ta ndezësh përsëri.",
+    "disableConfirmBody": "Çdo regjistrim kopjohet në një bazë të dhënash pa enkriptim dhe kontrollohet para se arka të kalojë tek ajo. Arka ndalon për disa sekonda deri në një minutë; bëje kur askush nuk po bën shitje. Skedari i enkriptuar ruhet si kopje rezervë. Kopjet rezervë të bëra kur mbrojtja ishte e ndezur mund të rikthehen ende në këtë arkë.",
     "disableDone": "Mbrojtja e diskut u fik. {{rows}} regjistrime u kopjuan dhe u kontrolluan.",
     "disableFailed": "Mbrojtja e diskut nuk mund të fikej. Asgjë nuk u ndryshua.",
     "oldFileKept": "Skedari i mëparshëm u ruajt si {{file}}.",
@@ -889,7 +965,7 @@
     "saved": "Profilet e printerëve dhe drejtimi u ruajtën.",
     "saveFailed": "Ruajtja dështoi",
     "save": "Ruaj printerët",
-    "serialUnavailable": "Portet seriale nuk janë të disponueshme. Ekzekuto: pnpm run serial:rebuild",
+    "serialUnavailable": "Portet seriale nuk janë të disponueshme në këtë kompjuter.",
     "noSerial": "Nuk u gjetën porte seriale.",
     "addRouteTitle": "Shto rrugë kategorie",
     "category": "Kategoria",
@@ -941,7 +1017,13 @@
     "baudPlaceholder": "Baud rate",
     "currentNamed": "{{name}} ({{ip}}:{{port}})",
     "defaultPrinterParen": "(printeri default)",
-    "noneParen": "(asnjë)"
+    "noneParen": "(asnjë)",
+    "scanHelp": "Skanimi gjen printerët e faturave në këtë rrjet (porta 9100). Nëse mungon yti, shkruaj adresën më poshtë.",
+    "silentPrint": "Printo pa pyetur (pa dritaren e printimit)",
+    "rawEscpos": "Dërgo ESC/POS të papërpunuar (rekomandohet për printerët e faturave)",
+    "serialTypical": "Zakonisht te Epson: 19200, asnjë, 8, 1.",
+    "testPrintHelp": "Printon një fletë prove me cilësimet e mësipërme.",
+    "notSet": "(e pacaktuar)"
   },
   "settingsFloor": {
     "preview": "Shiko planin",
@@ -974,7 +1056,15 @@
     "seatsMin": "Një tavolinë duhet të ketë të paktën 1 vend.",
     "seatsMinOn": "Tavolina {{label}} duhet të ketë të paktën 1 vend.",
     "duplicateLabel": "Një tavolinë tjetër në këtë zonë quhet tashmë {{label}}. Jepini secilës tavolinë emrin e vet.",
-    "labelRequired": "Çdo tavolinë duhet të ketë një emër."
+    "labelRequired": "Çdo tavolinë duhet të ketë një emër.",
+    "doubleClickRename": "Kliko dy herë për ta riemërtuar",
+    "nameLabel": "Emri",
+    "seats": "Vende",
+    "color": "Ngjyra",
+    "area": "Zonë",
+    "bar": "Banak",
+    "noLabel": "(pa emër)",
+    "defaultColor": "Ngjyra e parazgjedhur"
   },
   "zReport": {
     "title": "Raporti Z (mbyllja e ditës)",
@@ -1273,6 +1363,8 @@
     "voidingBtn": "Duke anuluar…",
     "clear": "Pastro",
     "sendOrder": "Dërgo porosinë",
+    "menuSendBar_one": "{{count}} artikull · {{total}}",
+    "menuSendBar_other": "{{count}} artikuj · {{total}}",
     "printTicket": "Printo biletën",
     "pay": "Paguaj",
     "paying": "Duke paguar…",
@@ -1306,6 +1398,7 @@
     "paymentNotRecorded": "Tavolina mbetet e hapur. Rregullo gabimin dhe paguaj përsëri.",
     "paymentNeedsTill": "Nuk arrin kasën. Tavolina mbetet e hapur — prek Paguaj përsëri.",
     "paymentRecordedPrintQueued": "Pagesa u regjistrua. Fatura printohet kur printeri kthehet.",
+    "paymentRecordedNotPrinted": "Pagesa u regjistrua. Fatura nuk u printua.",
     "paymentRecordedFiscalQueued": "Pagesa u regjistrua. Fiskalizimi dërgohet kur kthehet interneti (afat 48 orë).",
     "alreadyPaid": "Kjo tavolinë është paguar tashmë.",
     "kitchenPrintQueued": "Porosia u dërgua. Printeri i kuzhinës do të riprovojë.",
@@ -1464,7 +1557,12 @@
       "SENT": "Arka e ka.",
       "IN_KITCHEN": "Në ekranin e kuzhinës.",
       "DONE": "Kuzhina e shënoi gati."
-    }
+    },
+    "moreActions": "Më shumë",
+    "qtyLess": "Një më pak",
+    "qtyMore": "Një më shumë",
+    "categories": "Kategoritë",
+    "removeOne": "Hiq një"
   },
   "reservations": {
     "timeRequired": "Zgjidhni orën e rezervimit.",
@@ -1609,11 +1707,14 @@
       "COMPLETED": "Përfunduar",
       "CANCELLED": "E anuluar",
       "NO_SHOW": "Nuk u paraqit"
-    }
+    },
+    "changeDate": "Prek për të ndryshuar datën"
   },
   "adminOverview": {
     "cloudBusinessCodeMissing": "Cloud është aktiv por mungon kodi i biznesit. Vendoseni te Cilësimet → Cloud (Hosted).",
     "loadFailed": "Ngarkimi i përmbledhjes së adminit dështoi.",
+    "shownAsOf": "Të dhënat janë të {{when}}.",
+    "shiftsLoadFailed": "Nuk u ngarkuan turnet.",
     "todaySnapshot": "Sot me një shikim",
     "emptyTodayHint": "Nuk ka bileta të mbyllura sot. Porositë e hapura dhe turnet aktive shfaqen këtu.",
     "emptyTodayHintNoClock": "Nuk ka bileta të mbyllura sot.",
@@ -1964,7 +2065,16 @@
     "vatUnsetNotice_one": "{{count}} artikull ka TVSH 0%. 0% do të thotë “e pavendosur”: faturohet, printohet dhe fiskalizohet me normën standarde ({{pct}}%). Vendos normën e saktë nëse është ndryshe.",
     "vatUnsetNotice_other": "{{count}} artikuj kanë TVSH 0%. 0% do të thotë “e pavendosur”: faturohen, printohen dhe fiskalizohen me normën standarde ({{pct}}%). Vendos normën e saktë për ata që ndryshojnë.",
     "vatZeroHint": "0% do të thotë “e pavendosur”: faturohet dhe fiskalizohet me normën standarde.",
-    "vatRatePct": "Norma e TVSH-së (%)"
+    "vatRatePct": "Norma e TVSH-së (%)",
+    "importNoRows": "Nuk u gjet asnjë rresht menuje në skedar.",
+    "importOldExcel": "Skedarët e vjetër Excel (.xls) nuk lexohen. Hapeni në Excel, zgjidhni Save As, pastaj Excel Workbook (.xlsx) dhe importoni atë skedar.",
+    "importNote": {
+      "noPrice": "{{sheet}}: \"{{name}}\" u anashkalua, çmimi i tij nuk u lexua.",
+      "noHeader": "{{sheet}}: nuk u gjetën titujt \"Emri\" dhe \"Çmimi\". Kolona e parë u mor si emër dhe kolona e parë me numra si çmim. Kontrolloni listën më poshtë para importimit.",
+      "barcodeNotWhole": "{{sheet}}: barkodi i \"{{name}}\" ({{code}}) nuk është numër i plotë. Importohet pa barkod.",
+      "barcodeRounded": "{{sheet}}: Excel e ka rrumbullakosur barkodin e \"{{name}}\" ({{code}}). Importohet pa barkod.",
+      "barcodeTwice": "Barkodi {{code}} është te \"{{kept}}\" dhe te \"{{name}}\". Mbetet te \"{{kept}}\"; \"{{name}}\" importohet pa barkod."
+    }
   },
   "adminReview": {
     "title": "Rishikim i biznesit",
@@ -2084,7 +2194,10 @@
   "time": {
     "minutesAgo": "{{count}} min më parë",
     "hoursAgo": "{{count}} orë më parë",
-    "daysAgo": "{{count}} ditë më parë"
+    "daysAgo": "{{count}} ditë më parë",
+    "minutesShort": "{{count}} min",
+    "hoursShort": "{{count}} orë",
+    "daysShort": "{{count}} ditë"
   },
   "inbox": {
     "groupFiscal": "Fiskalizimi",
@@ -2131,7 +2244,31 @@
     "shiftClosedTitle": "Turni u mbyll automatikisht",
     "receiptAuditTitle": "Fatura nuk u ruajt",
     "fallbackTitle": "{{text}}",
-    "pinSummaryCount": "PIN i gabuar në këtë llogari: {{count}} tentativa në {{minutes}} minutat e fundit."
+    "pinSummaryCount": "PIN i gabuar në këtë llogari: {{count}} tentativa në {{minutes}} minutat e fundit.",
+    "searchStaff": "Kërko staf",
+    "noStaff": "Nuk ka staf",
+    "noStaffMatch": "Asnjë staf nuk përputhet me kërkimin.",
+    "noWaiters": "Ende nuk ka kamarierë.",
+    "ticketsByStaff": "Biletat sipas stafit",
+    "salesByStaff": "Shitjet sipas stafit",
+    "today": "Sot",
+    "printFailedTitle": "Nuk u printua",
+    "printFailedSummary": "Një fletë për {{where}} nuk u printua. Riprintojeni te Punët e printerit.",
+    "printQueuedTitle": "Printeri jashtë linje",
+    "printQueuedSummary": "Fleta për {{where}} do të printohet kur printeri të kthehet.",
+    "printerProblemTitle": "Problem me printerin",
+    "pinPausedTitle": "Miratimet nga telefoni u pezulluan",
+    "pinPausedSummary": "Miratimet me PIN menaxheri nga telefonat janë pezulluar për {{minutes}} minuta pas {{count}} PIN-eve të gabuara. Miratimet te arka funksionojnë ende.",
+    "overdueTitle": "Tavolinë e hapur gjatë",
+    "overdueSummary": "{{where}} është e hapur mbi {{hours}} orë, {{amount}} pa paguar.",
+    "overdueSummaryNothing": "{{where}} është e hapur mbi {{hours}} orë, pa asgjë për të paguar.",
+    "dayToday": "Sot",
+    "dayYesterday": "Dje",
+    "dayEarlier": "Më herët",
+    "needsAction": "Për veprim",
+    "reprintAll": "Riprinto të gjitha",
+    "allCaughtUp": "Asgjë e re",
+    "allCaughtUpHint": "Njoftimet e reja do të shfaqen këtu."
   },
   "adminLan": {
     "loadFailed": "Cilësimet e rrjetit nuk u ngarkuan, ndaj nuk u ndryshua asgjë. Hapeni sërish këtë faqe dhe provoni përsëri.",
@@ -2166,7 +2303,41 @@
     "title": "Printeri",
     "problemTitle": "Problem me printerin",
     "receiptTitle": "Fatura",
-    "backTitle": "Printeri u lidh përsëri"
+    "backTitle": "Printeri u lidh përsëri",
+    "msg": {
+      "namedPrinter": "Printeri {{name}}",
+      "receiptPrinter": "Printeri i faturave",
+      "kitchenPrinter": "Një printer i kuzhinës",
+      "queuedReceipts": "{{printer}} është jashtë linje. Faturat do të printohen kur të kthehet.",
+      "queuedSlips": "{{printer}} është jashtë linje. Fletët do të printohen kur të kthehet.",
+      "failedGuest": "{{printer}} nuk printoi {{slip}} për {{where}}. Printojeni sërish te Punët e printerit.",
+      "failedStation": "{{printer}} nuk printoi {{slip}} për {{where}}. Lajmëroni kuzhinën ose riprintojeni te Punët e printerit.",
+      "aTable": "një tavolinë",
+      "slip": {
+        "PAYMENT": "faturën e klientit",
+        "TICKET": "llogarinë",
+        "CORRECTION": "fletën korrigjuese",
+        "VOID": "fletën e anulimit",
+        "ORDER": "porosinë"
+      },
+      "receiptLater": "Pagesa u regjistrua. Fatura do të printohet kur printeri të kthehet.",
+      "orderRetry": "Porosia u dërgua. Printeri i kuzhinës do të provojë sërish.",
+      "noPrinter": "Nuk është shtuar asnjë printer, prandaj nuk u printua asgjë. Një administrator mund ta shtojë te Printerët.",
+      "recovered_one": "U krye një printim që ishte në pritje.",
+      "recovered_other": "U kryen {{count}} printime që ishin në pritje.",
+      "lateCopies_one": "Një fletë kuzhine mban shënimin KOPJE E VONUAR.",
+      "lateCopies_other": "{{count}} fletë kuzhine mbajnë shënimin KOPJE E VONUAR.",
+      "totalsCorrected": "Pagesa u korrigjua sipas menusë dhe artikujve të biletës.",
+      "receiptNotSaved": "Regjistrimi i faturës nuk u ruajt.",
+      "testFailed": "Testi i printerit dështoi. Kontrolloni energjinë, letrën dhe IP/portën."
+    },
+    "error": {
+      "PAPER_OUT": "Printeri nuk ka letër. Vendosni letër dhe provoni sërish.",
+      "JAM": "Letra u bllokua në printer. Hiqeni bllokimin dhe provoni sërish.",
+      "COVER_OPEN": "Kapaku i printerit është hapur. Mbylleni dhe provoni sërish.",
+      "OFFLINE": "Printeri është jashtë linje ose nuk arrihet. Kontrolloni energjinë, kabllot ose Wi‑Fi dhe IP/portën.",
+      "PERMISSION": "Printimi bllokohet nga lejet e sistemit. Kërkoni nga administratori të lejojë printerin."
+    }
   },
   "app": {
     "updateRequiredTitle": "Përditësoni aplikacionin",
@@ -2241,7 +2412,8 @@
       "ip": "Adresa",
       "port": "Porta",
       "chooseRole": "Zgjidhni çfarë printon.",
-      "addButton": "Shto printerin"
+      "addButton": "Shto printerin",
+      "kitchen": "Kuzhina"
     },
     "menu": {
       "count": "{{count}} artikuj në menu.",
@@ -2379,6 +2551,122 @@
     "saved": "U ruajt. Ekranet e hapura përditësohen brenda sekondave.",
     "failed": "Nuk u ruajt."
   },
+  "clock": {
+    "title": "Hyrje / dalje në turn",
+    "staffLine": "Stafi: {{name}} · Roli: {{role}}",
+    "backToLogin": "Kthehu te hyrja",
+    "shiftStatus": "Gjendja e turnit",
+    "open": "HAPUR",
+    "closed": "MBYLLUR",
+    "openedAt": "Hapur më: {{time}}",
+    "refresh": "Rifresko",
+    "clockingIn": "Po hyn në turn…",
+    "clockIn": "Hyr në turn",
+    "clockingOut": "Po del nga turni…",
+    "clockOut": "Dil nga turni",
+    "confirmOut": "Të dalësh nga turni tani?",
+    "openTables": "Ke ende tavolina të hapura.",
+    "kitchenOnly": "Llogaritë e kuzhinës janë vetëm për turnin dhe nuk hyjnë te Tavolinat, Porositë apo Raportet."
+  },
+  "updater": {
+    "available": "Ka përditësim",
+    "versionAvailable": "Versioni {{version}} është gati",
+    "releaseNotes": "Shënimet e versionit",
+    "download": "Shkarko",
+    "later": "Më vonë",
+    "downloading": "Po shkarkohet përditësimi",
+    "ready": "Përditësimi është gati",
+    "readyBody": "Versioni {{version}} u shkarkua. Aplikacioni do të riniset për ta instaluar.",
+    "install": "Instalo dhe rinis",
+    "restartConfirm": "Aplikacioni do të riniset për të instaluar përditësimin. Të vazhdohet?",
+    "error": "Gabim përditësimi",
+    "downloadFailed": "Përditësimi nuk u shkarkua",
+    "installFailed": "Përditësimi nuk u instalua",
+    "autoTitle": "Po përditësohet automatikisht",
+    "autoBodyVersion": "Versioni {{version}} është gati. Rinisja për instalim pas {{seconds}} s.",
+    "autoBody": "Përditësimi është gati. Rinisja për instalim pas {{seconds}} s.",
+    "installNow": "Instalo tani",
+    "checking": "Po kontrollohet për përditësime…"
+  },
+  "errors": {
+    "somethingWrong": "Diçka shkoi keq",
+    "somethingWrongBody": "Aplikacioni hasi një gabim të papritur. Rifresko faqen ose kontakto mbështetjen nëse vazhdon.",
+    "detailsDev": "Detajet e gabimit (vetëm në zhvillim)",
+    "tryAgain": "Provo përsëri",
+    "reload": "Ringarko aplikacionin"
+  },
+  "floor": {
+    "resetDefault": "Kthe te parazgjedhja",
+    "deleteShape": "Fshi formën",
+    "deleteTable": "Fshi tavolinën"
+  },
+  "tickets": {
+    "transferFromNamed": "Nga {{name}}",
+    "transferFromNamedAt": "Nga {{name}} ({{table}})",
+    "transferFromPlace": "Nga {{table}}",
+    "tableMoved": "Tavolina u zhvendos",
+    "ownerChanged": "Pronari ndryshoi",
+    "transferBy": "Nga {{name}}",
+    "transferTo": "Te {{name}}",
+    "transferredIn": "Biletat që ky kamarier mori me transferim tavoline në këtë periudhë",
+    "transferredInShort": "Të transferuara"
+  },
+  "userTickets": {
+    "status": {
+      "PAID": "Paguar",
+      "ACTIVE": "Aktive",
+      "VOIDED": "Anuluar",
+      "TRANSFERRED": "Transferuar",
+      "TRANSFERRED_OUT": "Transferuar jashtë"
+    },
+    "filter": {
+      "ALL": "Të gjitha"
+    },
+    "transferredTooltip": "Kjo biletë u zhvendos në një tavolinë tjetër. Të ardhurat llogariten te bileta e destinacionit.",
+    "statusTooltip": "Statusi: {{status}}",
+    "total": "Totali",
+    "tableUnknown": "Tavolina —",
+    "sale": "Shitje",
+    "noActiveItems": "Nuk ka artikuj aktivë në këtë biletë.",
+    "noSaleItems": "Nuk ka artikuj në këtë shitje.",
+    "colItem": "Artikulli",
+    "colQty": "Sasia",
+    "colAmount": "Shuma",
+    "titleNamedTickets": "Biletat e {{name}}",
+    "titleNamedSales": "Shitjet e {{name}}",
+    "titleTickets": "Biletat e përdoruesit",
+    "titleSales": "Shitjet e përdoruesit",
+    "allDays": "Të gjitha ditët",
+    "showGrid": "Shfaq si rrjetë",
+    "showList": "Shfaq si listë",
+    "grid": "Rrjetë",
+    "list": "Listë",
+    "statusFilter": "Filtri i statusit",
+    "subtotal": "Nëntotali",
+    "vat": "TVSH",
+    "disabled": "Çaktivizuar",
+    "tickets": "Biletat",
+    "sales": "Shitjet",
+    "noTicketsMatch": "Asnjë biletë nuk përputhet me këtë filtër.",
+    "noSalesMatch": "Asnjë shitje nuk përputhet me këtë filtër.",
+    "tryAnother": "Provoni një status tjetër ose një ditë tjetër.",
+    "staff": "Stafi",
+    "openStaff": "Hap {{name}}",
+    "moreItems_one": "+{{count}} artikull tjetër",
+    "moreItems_other": "+{{count}} artikuj të tjerë",
+    "voidedItems_one": "{{count}} artikull i anuluar",
+    "voidedItems_other": "{{count}} artikuj të anuluar"
+  },
+  "statusLights": {
+    "ok": "Funksionon",
+    "attention": "Kërkon vëmendje",
+    "down": "Nuk funksionon",
+    "off": "Fikur"
+  },
+  "numpad": {
+    "label": "Tastiera numerike",
+    "decimal": "Ndarësi dhjetor"
+  },
   "remoteView": {
     "navLabel": "Pamja në distancë",
     "title": "Pamja në distancë",
@@ -2451,5 +2739,19 @@
     "thisOne": "Kjo pajisje",
     "remove": "Hiq",
     "privacyNote": "Përditësimet enkriptohen në kasë për secilën pajisje të çiftuar. Releja në cloud ruan vetëm të dhëna që nuk mund t'i lexojë."
+  },
+  "tillHealth": {
+    "diskLow": "Disku i arkës ka {{free}} të lira. Liro hapësirë në atë kompjuter.",
+    "diskFull": "Disku i arkës ka vetëm {{free}} të lira. Shitjet së shpejti mund të mos ruhen. Liro hapësirë në atë kompjuter.",
+    "backupOld": "Prej {{count}} ditësh nuk është ruajtur asnjë kopje jashtë arkës. Në arkë përdor File → Save Backup To… me një USB ose një dosje të sinkronizuar.",
+    "backupNever": "Nuk është ruajtur kurrë një kopje jashtë arkës. Nëse i prishet disku, humbasin të gjitha shitjet. Në arkë përdor File → Save Backup To… me një USB ose një dosje të sinkronizuar.",
+    "autoBackupFailed": "Kopja e fundit automatike dështoi: {{error}}. Kontrollo dosjen e kopjeve te Cilësimet › Kopjet rezervë.",
+    "autoBackupStale": "Prej {{count}} orësh nuk është krijuar asnjë kopje automatike. Shiko Cilësimet › Kopjet rezervë.",
+    "clockFast": "Ora e arkës është {{count}} minuta përpara. Faturat dhe raportet e përdorin: rregullo orën në atë kompjuter.",
+    "clockSlow": "Ora e arkës është {{count}} minuta prapa. Faturat dhe raportet e përdorin: rregullo orën në atë kompjuter.",
+    "olderApps_one": "{{count}} telefon ose tablet përdor një aplikacion më të vjetër se arka: {{versions}}. Përditësoje: disa veçori, si riprintimi i faturave, duan të njëjtin version.",
+    "olderApps_other": "{{count}} telefona ose tabletë përdorin një aplikacion më të vjetër se arka: {{versions}}. Përditësoji: disa veçori, si riprintimi i faturave, duan të njëjtin version.",
+    "fiscalReviews_one": "{{count}} shitje nuk ka ende faturë tatimore: shërbimi tatimor e refuzoi ose nuk e konfirmoi. Hap Cilësimet › Fiskalizimi për të parë arsyen dhe për ta dërguar përsëri.",
+    "fiscalReviews_other": "{{count}} shitje nuk kanë ende faturë tatimore: shërbimi tatimor i refuzoi ose nuk i konfirmoi. Hap Cilësimet › Fiskalizimi për të parë arsyen dhe për t’i dërguar përsëri."
   }
 }

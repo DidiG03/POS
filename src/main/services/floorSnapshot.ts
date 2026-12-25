@@ -423,7 +423,8 @@ async function recentlyPaidTables(
       ...(wantArea ? { area: wantArea } : {}),
     },
     select: { area: true, tableLabel: true, closedAt: true },
-    orderBy: { id: 'desc' },
+    // Not by id: SQLite then reads back through every sale ever made.
+    orderBy: { closedAt: 'desc' },
     take: 200,
   });
   const out = new Map<

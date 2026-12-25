@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
@@ -38,6 +39,29 @@ describe('isAppPageUrl', () => {
   });
 });
 
+describe('app windows', () => {
+  it.each([
+    'src/main/index.ts',
+    'src/main/admin/entry.ts',
+    'src/main/kds/entry.ts',
+  ])('%s keeps every window sandboxed and away from Node', (file) => {
+    const code = fs.readFileSync(file, 'utf8');
+    const windows = code.split('new BrowserWindow(').length - 1;
+    expect(windows).toBeGreaterThan(0);
+    expect(code.match(/sandbox: true/g)).toHaveLength(windows);
+    expect(code.match(/contextIsolation: true/g)).toHaveLength(windows);
+    expect(code.match(/nodeIntegration: false/g)).toHaveLength(windows);
+  });
+
+  it.each([
+    'src/preload/index.ts',
+    'src/preload/admin.ts',
+    'src/preload/kds.ts',
+  ])('%s imports nothing a sandboxed window cannot have', (file) => {
+    expect(fs.readFileSync(file, 'utf8')).not.toMatch(/from 'node:/);
+  });
+});
+
 describe('guardWebContents', () => {
   function fakeContents() {
     const h: any = {};
@@ -46,6 +70,10 @@ describe('guardWebContents', () => {
       contents: {
         setWindowOpenHandler: (fn: any) => (h.open = fn),
         on: (ev: string, fn: any) => (h[ev] = fn),
+        session: {
+          setPermissionRequestHandler: (fn: any) => (h.request = fn),
+          setPermissionCheckHandler: (fn: any) => (h.check = fn),
+        },
       } as any,
     };
   }
@@ -58,6 +86,21 @@ describe('guardWebContents', () => {
     });
     expect(h.open({ url: 'file:///etc/passwd' })).toEqual({ action: 'deny' });
     expect(opened).toEqual(['https://tatime.gov.al/x']);
+  });
+
+  it('lets a page copy text, and refuses the camera, location and USB', () => {
+    const { h, contents } = fakeContents();
+    guardWebContents(contents, page);
+    const ask = (permission: string) => {
+      const answer = vi.fn();
+      h.request(contents, permission, answer);
+      expect(h.check(contents, permission)).toBe(answer.mock.calls[0][0]);
+      return answer.mock.calls[0][0];
+    };
+    expect(ask('clipboard-sanitized-write')).toBe(true);
+    for (const p of ['media', 'geolocation', 'usb', 'serial', 'hid']) {
+      expect(ask(p)).toBe(false);
+    }
   });
 
   it('blocks navigation away from the app page', () => {

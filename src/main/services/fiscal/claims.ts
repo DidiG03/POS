@@ -1643,7 +1643,12 @@ export async function listFiscalClaimsNeedingReview(): Promise<
     [...REVIEW_STATES, 'DEFERRED'],
     (record) =>
       REVIEW_STATES.has(record.state) ||
-      (record.state === 'DEFERRED' && Boolean(record.holdReason)) ||
+      // A sale taken with fiskalizimi off for that waiter is a plain sale
+      // now (`waiterFiscal.ts`): holds left by older versions are not
+      // review work, and are never sent.
+      (record.state === 'DEFERRED' &&
+        Boolean(record.holdReason) &&
+        record.holdKind !== 'fiscal-off') ||
       (record.state === 'REGISTERED' && Boolean(record.orphanDetectedAt)),
     { orphanedRegistered: true },
   );

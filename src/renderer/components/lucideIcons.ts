@@ -38,6 +38,7 @@ export { default as MoreVertical } from 'lucide-react/dist/esm/icons/ellipsis-ve
 export { default as MousePointer2 } from 'lucide-react/dist/esm/icons/mouse-pointer-2.mjs';
 export { default as Package } from 'lucide-react/dist/esm/icons/package.mjs';
 export { default as Pencil } from 'lucide-react/dist/esm/icons/pencil.mjs';
+export { default as Minus } from 'lucide-react/dist/esm/icons/minus.mjs';
 export { default as Plus } from 'lucide-react/dist/esm/icons/plus.mjs';
 export { default as Printer } from 'lucide-react/dist/esm/icons/printer.mjs';
 export { default as Receipt } from 'lucide-react/dist/esm/icons/receipt.mjs';
@@ -107,3 +108,6 @@ export { default as Wine } from 'lucide-react/dist/esm/icons/wine.mjs';
 export { default as Wifi } from 'lucide-react/dist/esm/icons/wifi.mjs';
 export { default as WifiOff } from 'lucide-react/dist/esm/icons/wifi-off.mjs';
 export { default as X } from 'lucide-react/dist/esm/icons/x.mjs';
+export { default as CheckCheck } from 'lucide-react/dist/esm/icons/check-check.mjs';
+export { default as Circle } from 'lucide-react/dist/esm/icons/circle.mjs';
+export { default as Pause } from 'lucide-react/dist/esm/icons/pause.mjs';

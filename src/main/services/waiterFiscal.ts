@@ -3,11 +3,11 @@
  *
  * Fiskalizimi is a venue-wide setting (`settings.fiscal.enabled`). On top of
  * it, each staff member can have it switched off for the payments they take:
- * on the till, holding a name in the header for five seconds opens a
- * dialog where, with an admin's PIN, fiskalizimi can be turned off or back
- * on for that person. The phone app no longer offers it (QA v0.2.104, #4).
- * Their sales are then not filed at once but kept as not yet fiscalised,
- * for review and filing (`waiterFiscalHold`).
+ * on the till or a phone, holding a name in the header for five seconds
+ * opens a dialog where, with an admin's PIN, fiskalizimi can be turned off
+ * or back on for that person.
+ * Their sales are then recorded without fiskalizimi, as plain sales
+ * (`fiscalSettingsForUser`).
  *
  * Only exceptions are stored (the ids of staff with it switched OFF), so a
  * new waiter always starts with fiskalizimi on, and the venue-wide switch
@@ -21,6 +21,7 @@ import { prisma } from '@db/client';
 import { notifyAdminsAndActor } from './adminAlerts';
 import { verifyManagerPin } from './managerPin';
 import { logSecurityEvent } from './security';
+import { formatDateTimeShort } from '@shared/dateText';
 
 export const WAITER_FISCAL_KEY = 'fiscal:waiterOff';
 
@@ -52,29 +53,33 @@ export async function isFiscalEnabledForUser(
 }
 
 /**
- * Why this person's payment is not sent to the tax office now, or
- * undefined. Fiskalizimi switched off for one waiter used to hand the
- * payment settings with fiskalizimi disabled: the sale was recorded as if
- * the venue did not fiscalise at all, with no "not yet fiscalised" mark and
- * nothing to file later (QA v0.2.104, #4). The payment now goes through
- * the same held path as an invoice waiting for a person (`fiscal/index.ts`
- * `holdReason`): recorded, its invoice queued for review, the receipt
- * marked not yet fiscalised, the admins told. A failed lookup holds
- * nothing: the sale is fiscalised as usual.
+ * The settings to take this person's payment with.
+ *
+ * Fiskalizimi switched off for one waiter means their sales are recorded as
+ * plain sales, exactly as when the venue does not fiscalise: easyPos is not
+ * involved, nothing is queued for review, the receipt carries no "not yet
+ * fiscalised" mark. Only a venue with fiskalizimi on, for a person with it
+ * on, files invoices. (QA v0.2.104 #4 held these sales for review instead;
+ * the owner asked for them to be recorded only, 2026-12-15.)
+ *
+ * A failed lookup keeps fiskalizimi on: the sale is fiscalised as usual.
  */
-export async function waiterFiscalHold(
-  settings: unknown,
+export async function fiscalSettingsForUser<T>(
+  settings: T,
   userId: number | null | undefined,
-): Promise<string | undefined> {
-  if ((settings as any)?.fiscal?.enabled !== true) return undefined;
+): Promise<T> {
+  if ((settings as any)?.fiscal?.enabled !== true) return settings;
   let enabled = true;
   try {
     enabled = await isFiscalEnabledForUser(userId);
   } catch {
     enabled = true;
   }
-  if (enabled) return undefined;
-  return `Fiskalizimi is switched off for this staff member (#${Number(userId)}), so this sale was not sent to the tax office. Check it, then choose "Send again" here to file it, or switch fiskalizimi back on for them.`;
+  if (enabled) return settings;
+  return {
+    ...(settings as any),
+    fiscal: { ...(settings as any).fiscal, enabled: false },
+  };
 }
 
 /** Every change, kept on the till (who, for whom, approved by which admin). */
@@ -211,8 +216,8 @@ export async function manageWaiterFiscal(input: {
     });
     await notifyAdminsAndActor({
       message: enabled
-        ? `Fiskalizimi was switched back ON for ${who} from ${via} at ${now.toLocaleString()}, approved by ${by}.`
-        : `Fiskalizimi was switched OFF for ${who} from ${via} at ${now.toLocaleString()}, approved by ${by}. ${who}'s payments are recorded as not yet fiscalised and wait in Fiskalizimi › review until they are filed.`,
+        ? `Fiskalizimi was switched back ON for ${who} from ${via} at ${formatDateTimeShort(now)}, approved by ${by}.`
+        : `Fiskalizimi was switched OFF for ${who} from ${via} at ${formatDateTimeShort(now)}, approved by ${by}. ${who}'s payments are recorded without fiskalizimi and are not sent to the tax office.`,
       actorUserId: userId,
       type: 'SECURITY',
     }).catch(() => undefined);

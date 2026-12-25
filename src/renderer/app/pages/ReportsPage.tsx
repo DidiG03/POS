@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { describeTicketNote } from '@shared/utils/transferNote';
 import { useSessionStore } from '../../stores/session';
@@ -12,10 +12,11 @@ import {
 } from './reportsReceipt';
 import { printTicket } from '../../api';
 import { toast } from '../../stores/toasts';
-import { PageSpinner } from '../../components/PageSpinner';
 import { reportAppError } from '../../utils/reportAppError';
 import {
   IconCash,
+  IconChevronDown,
+  IconChevronUp,
   IconPrinter,
   IconReceipt,
   IconTicket,
@@ -23,9 +24,23 @@ import {
 } from '../../components/icons';
 import { FiscalVerifyQr } from '../../components/FiscalVerifyQr';
 import { isFiscalPending, isFiscalRegistered } from '@shared/fiscalReceipt';
-import { convertPosAmount, parseEurExchangeRate } from '@shared/paymentDisplay';
+import {
+  convertPosAmount,
+  formatMoney,
+  parseEurExchangeRate,
+} from '@shared/paymentDisplay';
+import { formatDateTimeShort } from '@shared/dateText';
 import { formatEur } from '../../utils/format';
-import { EmptyState, SearchInput, Segmented } from '../../components/ui';
+import { peekTabSnapshot, putTabSnapshot } from '../../utils/tabSnapshot';
+
+type MoneyFormat = { format: (n: number) => string };
+import {
+  EmptyState,
+  SearchInput,
+  Segmented,
+  Skeleton,
+} from '../../components/ui';
+import { errorMessage } from '../../utils/errorMessage';
 
 type Overview = {
   revenueTodayNet: number;
@@ -51,44 +66,87 @@ function isSameLocalCalendarDay(
   );
 }
 
+/** "Para", "Kartë", … instead of the stored code "CASH". */
+function paidMethodLabel(t: (k: string) => string, method: unknown): string {
+  const m = String(method || '').toUpperCase();
+  if (m === 'CASH') return t('order.cash');
+  if (m === 'CARD') return t('order.card');
+  if (m === 'MIXED') return t('order.cashAndCard');
+  return t('common.paid');
+}
+type ReportsSnapshot = {
+  overview: Overview | null;
+  currency: string;
+  eurExchangeRate: number | null;
+  captureClockInOut: boolean;
+  activeTickets: any[];
+  paidTickets: any[];
+  voidedTickets: any[];
+};
+
 export default function ReportsPage() {
   const { t } = useTranslation();
   const { user } = useSessionStore();
   const hasTables = useLicenseCapabilities((s) => s.hasTables);
-  const [loading, setLoading] = useState<boolean>(true);
-  const [overview, setOverview] = useState<Overview | null>(null);
-  const [currency, setCurrency] = useState<string>('EUR');
-  const [eurExchangeRate, setEurExchangeRate] = useState<number | null>(null);
-  const [ticketsReady, setTicketsReady] = useState<boolean>(false);
-  const [activeTickets, setActiveTickets] = useState<any[]>([]);
+  // Back on this tab: start from what it showed last time and refresh
+  // behind it, instead of the skeleton on every visit.
+  const snapKey = `reports:${user?.id ?? 0}`;
+  const [snap] = useState(() => peekTabSnapshot<ReportsSnapshot>(snapKey));
+  const [loading, setLoading] = useState<boolean>(!snap);
+  const [overview, setOverview] = useState<Overview | null>(
+    snap?.overview ?? null,
+  );
+  const [currency, setCurrency] = useState<string>(snap?.currency ?? 'EUR');
+  const [eurExchangeRate, setEurExchangeRate] = useState<number | null>(
+    snap?.eurExchangeRate ?? null,
+  );
+  const [ticketsReady, setTicketsReady] = useState<boolean>(Boolean(snap));
+  const [activeTickets, setActiveTickets] = useState<any[]>(
+    snap?.activeTickets ?? [],
+  );
   const [activeTicketsError, setActiveTicketsError] = useState<string | null>(
     null,
   );
-  const [paidTickets, setPaidTickets] = useState<any[]>([]);
+  const [paidTickets, setPaidTickets] = useState<any[]>(
+    snap?.paidTickets ?? [],
+  );
   const [paidTicketsError, setPaidTicketsError] = useState<string | null>(null);
   const [paidQuery, setPaidQuery] = useState<string>('');
   const [paidLimit, setPaidLimit] = useState<number>(40);
-  const [voidedTickets, setVoidedTickets] = useState<any[]>([]);
+  const [voidedTickets, setVoidedTickets] = useState<any[]>(
+    snap?.voidedTickets ?? [],
+  );
   const [voidedTicketsError, setVoidedTicketsError] = useState<string | null>(
     null,
   );
   const [printingDay, setPrintingDay] = useState(false);
   const [ticketsApiMissing, setTicketsApiMissing] = useState<boolean>(false);
-  const [captureClockInOut, setCaptureClockInOut] = useState(true);
+  const [captureClockInOut, setCaptureClockInOut] = useState(
+    snap?.captureClockInOut ?? true,
+  );
   const [tab, setTab] = useState<ReportTab>(hasTables ? 'active' : 'paid');
 
   useEffect(() => {
     if (!hasTables && tab === 'active') setTab('paid');
   }, [hasTables, tab]);
 
+  const firstUser = useRef(user?.id);
   useEffect(() => {
+    if (firstUser.current === user?.id) return;
+    firstUser.current = user?.id;
     setTicketsReady(false);
   }, [user?.id]);
 
   useEffect(() => {
     (async () => {
-      setLoading(true);
+      // A snapshot is already on screen: refresh without the skeleton.
+      if (!peekTabSnapshot(`reports:${user?.id ?? 0}`)) setLoading(true);
       try {
+        // Both at once: one after the other doubled the wait on slow Wi-Fi.
+        const overviewP = user?.id
+          ? window.api.reports.getMyOverview(user.id)
+          : null;
+        overviewP?.catch(() => undefined);
         const s = await window.api.settings.get().catch(() => null as any);
         const cur = String((s as any)?.currency || 'EUR').trim() || 'EUR';
         setCurrency(cur);
@@ -102,7 +160,7 @@ export default function ReportsPage() {
           setOverview(null);
           return;
         }
-        const ov = await window.api.reports.getMyOverview(user.id);
+        const ov = await overviewP;
         setOverview(ov as any);
       } catch (e: unknown) {
         setOverview(null);
@@ -153,11 +211,7 @@ export default function ReportsPage() {
             .listMyVoidedTickets({ userId: user.id, limit: 40 })
             .catch((err: unknown) => {
               setVoidedTicketsError(
-                String(
-                  err instanceof Error
-                    ? err.message
-                    : err || 'Voided list failed',
-                ),
+                errorMessage(err, t('reports.voidedListFailed')),
               );
               return [];
             }),
@@ -189,16 +243,20 @@ export default function ReportsPage() {
         } else {
           // We don't know which one failed (Promise.all), show the message in both panels for visibility.
           setActiveTicketsError(
-            msg ||
+            errorMessage(
+              e,
               t(
                 hasTables
                   ? 'reports.failedActive'
                   : 'reports.failedActiveStore',
               ),
+            ),
           );
           setPaidTicketsError(
-            msg ||
+            errorMessage(
+              e,
               t(hasTables ? 'reports.failedPaid' : 'reports.failedPaidStore'),
+            ),
           );
           reportAppError(e, {
             fallback: t(
@@ -219,20 +277,37 @@ export default function ReportsPage() {
     };
   }, [user?.id, paidQuery, paidLimit, ticketsApiMissing, t, hasTables]);
 
-  const fmtCurrency = useMemo(
-    () =>
-      new Intl.NumberFormat(undefined, {
-        style: 'currency',
-        currency: currency || 'EUR',
-        // Cents, as on the payment screen: whole euros turned an €11.25
-        // payment into €11 and a €12.50 void into €13.
-        maximumFractionDigits: 2,
-        minimumFractionDigits: 2,
-      }),
+  // The app's one money format ("7,050 L", "€18.00"), not the browser's
+  // "ALL 7,050.00".
+  const fmtCurrency = useMemo<MoneyFormat>(
+    () => ({ format: (n: number) => formatMoney(n, currency || 'EUR') }),
     [currency],
   );
 
   const pageLoading = loading || (Boolean(user?.id) && !ticketsReady);
+
+  useEffect(() => {
+    if (pageLoading || !user?.id) return;
+    putTabSnapshot<ReportsSnapshot>(`reports:${user.id}`, {
+      overview,
+      currency,
+      eurExchangeRate,
+      captureClockInOut,
+      activeTickets,
+      paidTickets,
+      voidedTickets,
+    });
+  }, [
+    pageLoading,
+    user?.id,
+    overview,
+    currency,
+    eurExchangeRate,
+    captureClockInOut,
+    activeTickets,
+    paidTickets,
+    voidedTickets,
+  ]);
 
   const tabOptions = useMemo(
     () =>
@@ -269,7 +344,49 @@ export default function ReportsPage() {
   );
 
   if (pageLoading) {
-    return <PageSpinner message={t('reports.loadingStats')} />;
+    // The page's real frame (title, today's tiles, tabs, bill cards) with
+    // placeholders in it, so nothing moves when the figures arrive. The
+    // placeholders only show if loading takes more than a moment.
+    return (
+      <div className="flex h-full min-h-0 w-full flex-col" aria-busy>
+        <div className="pos-page-head">
+          <h2>{t('reports.title')}</h2>
+        </div>
+        <div
+          className="pos-load-delay"
+          role="status"
+          aria-label={t('reports.loadingStats')}
+        >
+          <div className="pos-section-label mb-2">
+            {t('reports.todaySummary')}
+          </div>
+          <div
+            className={`mb-4 grid gap-2.5 ${hasTables ? 'grid-cols-3' : 'grid-cols-2'}`}
+          >
+            {Array.from({ length: hasTables ? 3 : 2 }, (_, i) => (
+              <div key={i} className="pos-stat-tile">
+                <Skeleton className="size-7 rounded-lg" />
+                <Skeleton className="mt-3 h-5 w-4/5" />
+                <Skeleton className="mt-2 h-3 w-1/2" />
+              </div>
+            ))}
+          </div>
+          <Skeleton className="mb-4 h-11 w-full rounded-xl" />
+          <div className="space-y-3">
+            {[0, 1].map((i) => (
+              <div key={i} className="pos-report-card px-4 py-3.5">
+                <div className="flex items-center justify-between gap-3">
+                  <Skeleton className="h-4 w-2/5" />
+                  <Skeleton className="h-4 w-16" />
+                </div>
+                <Skeleton className="mt-2.5 h-3 w-1/2" />
+                <Skeleton className="mt-2 h-3 w-1/3" />
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
   }
 
   const printDaySummaryBtn =
@@ -315,7 +432,7 @@ export default function ReportsPage() {
         title={t('reports.noActiveTickets')}
       />
     ) : (
-      <div className="space-y-2">
+      <div className="space-y-3">
         {activeTickets.map((rec: any, idx: number) => (
           <ReceiptCard
             key={`${rec.area}:${rec.tableLabel}:${rec.createdAt}:${idx}`}
@@ -366,7 +483,7 @@ export default function ReportsPage() {
         )}
       />
     ) : (
-      <div className="space-y-2">
+      <div className="space-y-3">
         {paidTickets.map((rec: any, idx: number) => (
           <ReceiptCard
             key={`${rec.area}:${rec.tableLabel}:${rec.createdAt}:${idx}`}
@@ -388,7 +505,7 @@ export default function ReportsPage() {
         title={t('reports.nothingVoided')}
       />
     ) : (
-      <div className="space-y-2">
+      <div className="space-y-3">
         {voidedTickets.map((rec: any, idx: number) => (
           <VoidedReceiptCard
             key={`void-${rec.area}:${rec.tableLabel}:${rec.createdAt}:${idx}`}
@@ -401,11 +518,13 @@ export default function ReportsPage() {
     );
 
   return (
-    <div className="flex h-full min-h-0 w-full flex-col overflow-y-auto overscroll-contain lg:overflow-hidden">
-      <div className="mb-3 flex shrink-0 items-center justify-between gap-2">
-        <h2 className="text-lg font-semibold tracking-tight text-[color:var(--pos-fg)]">
-          {t('reports.title')}
-        </h2>
+    <div
+      className={`flex h-full min-h-0 w-full flex-col overflow-y-auto overscroll-contain lg:overflow-hidden${
+        snap ? '' : ' pos-reveal'
+      }`}
+    >
+      <div className="pos-page-head">
+        <h2>{t('reports.title')}</h2>
         {printDaySummaryBtn ? (
           <div className="hidden sm:block">{printDaySummaryBtn}</div>
         ) : null}
@@ -418,19 +537,21 @@ export default function ReportsPage() {
       )}
 
       {user && overview ? (
-        <div className="pos-well mb-3 shrink-0 px-3 py-3 sm:mb-4 sm:px-4 sm:py-3.5">
-          <div className="pos-section-label mb-2.5">
+        <div className="mb-4 shrink-0">
+          <div className="pos-section-label mb-2">
             {t('reports.todaySummary')}
           </div>
           <div
-            className={`grid gap-3 ${hasTables ? 'grid-cols-3' : 'grid-cols-2'}`}
+            className={`grid gap-2.5 ${hasTables ? 'grid-cols-3' : 'grid-cols-2'}`}
           >
             <TodayMetric
+              tone="success"
               icon={<IconCash className="size-3.5" />}
               label={t('reports.revenueTodayNetShort')}
               value={fmtCurrency.format(overview.revenueTodayNet || 0)}
             />
             <TodayMetric
+              tone="info"
               icon={<IconChartVat />}
               label={t('reports.vatTodayShort')}
               value={
@@ -441,6 +562,7 @@ export default function ReportsPage() {
             />
             {hasTables ? (
               <TodayMetric
+                tone="warning"
                 icon={<IconTicket className="size-3.5" />}
                 label={t('reports.openOrdersShort')}
                 value={String(overview.openOrders)}
@@ -451,13 +573,13 @@ export default function ReportsPage() {
       ) : null}
 
       {printDaySummaryBtn ? (
-        <div className="mb-3 shrink-0 sm:hidden">{printDaySummaryBtn}</div>
+        <div className="mb-4 shrink-0 sm:hidden">{printDaySummaryBtn}</div>
       ) : null}
 
       {user ? (
         <>
           {/* Phone: one tab at a time. Desktop: three columns side by side. */}
-          <div className="mb-3 shrink-0 lg:hidden">
+          <div className="mb-4 shrink-0 lg:hidden">
             <Segmented
               block
               size="sm"
@@ -561,33 +683,35 @@ export default function ReportsPage() {
 
 function IconChartVat() {
   return (
-    <span className="text-[11px] font-semibold leading-none tracking-tight">
+    <span className="text-2xs font-semibold leading-none tracking-tight">
       %
     </span>
   );
 }
 
+/** One of today's figures: the number large, what it is underneath. */
 function TodayMetric({
   icon,
   label,
   value,
+  tone,
 }: {
   icon: ReactNode;
   label: string;
   value: string;
+  tone: 'success' | 'info' | 'warning';
 }) {
   return (
-    <div className="min-w-0">
-      <div className="mb-1 flex items-center gap-1 text-[color:var(--pos-fg-muted)]">
-        <span className="inline-flex size-4 shrink-0 items-center justify-center opacity-80">
-          {icon}
-        </span>
-        <span className="truncate text-[11px] font-medium leading-tight">
-          {label}
-        </span>
-      </div>
-      <div className="truncate text-[1.05rem] font-semibold tabular-nums tracking-tight text-[color:var(--pos-fg)] sm:text-lg">
+    <div className="pos-stat-tile min-w-0">
+      <span className={`pos-stat-icon pos-stat-icon--${tone}`} aria-hidden>
+        {icon}
+      </span>
+      {/* Sized to fit "916.67 L" in a third of a small phone. */}
+      <div className="mt-2.5 truncate text-[clamp(1rem,4.6vw,1.25rem)] font-bold tabular-nums tracking-tight text-[color:var(--pos-fg)] sm:text-2xl">
         {value}
+      </div>
+      <div className="truncate text-xs font-medium text-[color:var(--pos-fg-muted)]">
+        {label}
       </div>
     </div>
   );
@@ -616,7 +740,7 @@ function TicketPanel({
     >
       {title ? (
         <div className="mb-2.5 flex shrink-0 items-center justify-between gap-2">
-          <div className="text-[14px] font-semibold tracking-tight text-[color:var(--pos-fg)]">
+          <div className="text-sm font-semibold tracking-tight text-[color:var(--pos-fg)]">
             {title}
           </div>
           {typeof count === 'number' ? (
@@ -629,7 +753,7 @@ function TicketPanel({
           <span className="font-semibold">{error}</span>
         </div>
       ) : null}
-      {toolbar ? <div className="mb-3 shrink-0">{toolbar}</div> : null}
+      {toolbar ? <div className="mb-4 shrink-0">{toolbar}</div> : null}
       <div className="lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overscroll-contain lg:pr-1">
         {children}
       </div>
@@ -649,7 +773,7 @@ function TicketNoteLines({
   const lines = hasTables ? history : [];
   if (lines.length === 0 && !userNote) return null;
   return (
-    <div className="mb-2 space-y-0.5 text-[15px] font-light leading-snug">
+    <div className="mb-2 space-y-0.5 text-md font-light leading-snug">
       {lines.map((line, i) => (
         <div key={`${line}-${i}`}>{line}</div>
       ))}
@@ -670,7 +794,7 @@ function ReceiptCard({
   eurExchangeRate,
 }: {
   ticket: any;
-  fmtCurrency: Intl.NumberFormat;
+  fmtCurrency: MoneyFormat;
   hasTables: boolean;
   posCurrency?: string;
   eurExchangeRate?: number | null;
@@ -684,8 +808,8 @@ function ReceiptCard({
   const when = createdAt ? new Date(createdAt) : null;
   const headerRight =
     ticket?.kind === 'PAID'
-      ? `${String(ticket?.paymentMethod || 'PAID')}${when ? ` • ${when.toLocaleString()}` : ''}`
-      : `${when ? when.toLocaleString() : ''}`;
+      ? `${paidMethodLabel(t, ticket?.paymentMethod)}${when ? ` • ${formatDateTimeShort(when)}` : ''}`
+      : `${when ? formatDateTimeShort(when) : ''}`;
   const serviceChargeAmount = Number(ticket?.serviceChargeAmount || 0);
   const hasServiceCharge =
     hasTables &&
@@ -728,9 +852,9 @@ function ReceiptCard({
     setPrinting(true);
     try {
       const printed = await printTicket(payload);
-      if (printed?.queued) {
+      if (printed === 'later') {
         toast.warn(t('order.ticketPrintQueued'));
-      } else {
+      } else if (printed === 'sent') {
         toast.success(t('reports.ticketPrinted'));
       }
     } catch (e: unknown) {
@@ -744,46 +868,61 @@ function ReceiptCard({
   };
 
   return (
-    <div className="ticket-line overflow-hidden">
+    <div className="pos-report-card overflow-hidden">
+      {/* Where and total on top, who under it, then when and how many
+          items: the total no longer shares a corner with the date. */}
       <button
         type="button"
-        className="flex w-full items-start justify-between gap-3 border-b border-[var(--pos-border)] px-3 py-3 text-left sm:py-2.5"
+        className="flex w-full flex-col gap-0.5 border-b border-[var(--pos-border)] px-4 py-3.5 text-left"
+        aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
       >
-        <div className="min-w-0">
-          <div className="text-sm font-semibold">
-            {receiptLocationTitle(t, hasTables, ticket)}
-            <span className="ml-2 text-xs font-normal text-[color:var(--pos-fg-muted)]">
+        <div className="flex w-full items-baseline justify-between gap-3">
+          <div className="flex min-w-0 items-baseline gap-2">
+            <span className="truncate text-sm font-semibold">
+              {receiptLocationTitle(t, hasTables, ticket)}
+            </span>
+            <span
+              className={`shrink-0 rounded-full px-1.5 py-px text-2xs font-semibold ${
+                ticket?.kind === 'PAID'
+                  ? 'bg-success-soft text-success'
+                  : 'bg-warning-soft text-warning'
+              }`}
+            >
               {ticket?.kind === 'PAID' ? t('common.paid') : t('common.active')}
             </span>
           </div>
-          <div className="text-xs text-[color:var(--pos-fg-muted)]">
-            {receiptStaffLine(t, hasTables, ticket?.userName)}
-            {hasTables && ticket?.covers != null
-              ? ` • ${t('common.covers')}: ${ticket.covers}`
-              : ''}
-          </div>
-          {!open ? (
-            <div className="mt-1 text-sm font-semibold tabular-nums text-gray-50">
-              {fmtCurrency.format(Number(ticket?.total || 0))}
-              {items.length > 0 ? (
-                <span className="ml-1.5 text-xs font-normal text-[color:var(--pos-fg-muted)]">
-                  · {items.length}
-                </span>
-              ) : null}
-            </div>
-          ) : null}
+          <span className="shrink-0 text-base font-bold tabular-nums text-[color:var(--pos-fg)]">
+            {fmtCurrency.format(Number(ticket?.total || 0))}
+          </span>
         </div>
-        <div className="max-w-[42%] shrink-0 text-right text-xs leading-snug text-[color:var(--pos-fg-muted)] sm:max-w-none sm:whitespace-nowrap">
-          {headerRight}
-          <div className="mt-1 text-[11px] font-medium text-[color:var(--pos-accent)] sm:hidden">
-            {open ? '▴' : '▾'}
-          </div>
+        <div className="truncate text-xs text-[color:var(--pos-fg-muted)]">
+          {receiptStaffLine(t, hasTables, ticket?.userName)}
+          {hasTables && ticket?.covers != null
+            ? ` • ${t('common.covers')}: ${ticket.covers}`
+            : ''}
+        </div>
+        <div className="flex w-full items-center justify-between gap-3 text-xs text-[color:var(--pos-fg-muted)]">
+          <span className="min-w-0 truncate tabular-nums">
+            {[
+              headerRight,
+              items.length > 0
+                ? t('order.categoryItems', { count: items.length })
+                : null,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </span>
+          {open ? (
+            <IconChevronUp className="size-4 shrink-0" />
+          ) : (
+            <IconChevronDown className="size-4 shrink-0" />
+          )}
         </div>
       </button>
 
       {open && (
-        <div className="px-3 py-2 font-mono">
+        <div className="px-4 py-3 font-mono">
           {ticket?.note ? (
             <TicketNoteLines note={String(ticket.note)} hasTables={hasTables} />
           ) : null}
@@ -810,7 +949,7 @@ function ReceiptCard({
                           <div className="font-semibold">{qty}x</div>
                           <div className="break-words">{name}</div>
                         </div>
-                        <div className="text-[11px] text-[color:var(--pos-fg-muted)]">
+                        <div className="text-2xs text-[color:var(--pos-fg-muted)]">
                           {fmtCurrency.format(unit)} {t('common.each')}
                         </div>
                       </div>
@@ -825,6 +964,31 @@ function ReceiptCard({
           </div>
 
           <div className="mt-2 space-y-1 border-t border-[var(--pos-border)] pt-2 text-xs">
+            {/* In the order of the paper receipt: service and discount take
+                the dishes to what the guest paid, and Subtotal + VAT is
+                that amount. */}
+            {hasServiceCharge && (
+              <div className="flex justify-between">
+                <span className="text-[color:var(--pos-fg-muted)]">
+                  {t('common.serviceCharge')}
+                  {serviceLabel ? ` (${serviceLabel})` : ''}
+                </span>
+                <span className="font-semibold">
+                  {fmtCurrency.format(serviceChargeAmount)}
+                </span>
+              </div>
+            )}
+            {hasDiscount && (
+              <div className="flex justify-between">
+                <span className="text-[color:var(--pos-fg-muted)]">
+                  {t('common.discount')}
+                  {discountLabel ? ` (${discountLabel})` : ''}
+                </span>
+                <span className="font-semibold">
+                  -{fmtCurrency.format(discountAmount)}
+                </span>
+              </div>
+            )}
             <div className="flex justify-between">
               <span className="text-[color:var(--pos-fg-muted)]">
                 {t('common.subtotal')}
@@ -847,28 +1011,6 @@ function ReceiptCard({
                 </span>
                 <span className="font-semibold">
                   {fmtCurrency.format(Number(ticket?.vat || 0))}
-                </span>
-              </div>
-            )}
-            {hasServiceCharge && (
-              <div className="flex justify-between">
-                <span className="text-[color:var(--pos-fg-muted)]">
-                  {t('common.serviceCharge')}
-                  {serviceLabel ? ` (${serviceLabel})` : ''}
-                </span>
-                <span className="font-semibold">
-                  {fmtCurrency.format(serviceChargeAmount)}
-                </span>
-              </div>
-            )}
-            {hasDiscount && (
-              <div className="flex justify-between">
-                <span className="text-[color:var(--pos-fg-muted)]">
-                  {t('common.discount')}
-                  {discountLabel ? ` (${discountLabel})` : ''}
-                </span>
-                <span className="font-semibold">
-                  -{fmtCurrency.format(discountAmount)}
                 </span>
               </div>
             )}
@@ -932,14 +1074,14 @@ function ReceiptFiscalBlock({ ticket }: { ticket: any }) {
     <div className="mt-2 space-y-2 border-t border-[var(--pos-border)] pt-2 text-xs">
       {pending ? (
         <div className="space-y-1">
-          <div className="text-center text-sm font-semibold text-amber-600">
+          <div className="text-center text-sm font-semibold text-warning">
             {t('reports.fiscalPendingTitle')}
           </div>
-          <p className="text-center text-[11px] leading-snug text-[color:var(--pos-fg-muted)]">
+          <p className="text-center text-2xs leading-snug text-[color:var(--pos-fg-muted)]">
             {t('reports.fiscalPendingBody')}
           </p>
           {ticket?.fiscalWarning ? (
-            <p className="break-all text-[11px] text-[color:var(--pos-fg-muted)]">
+            <p className="break-all text-2xs text-[color:var(--pos-fg-muted)]">
               {String(ticket.fiscalWarning)}
             </p>
           ) : null}
@@ -951,7 +1093,7 @@ function ReceiptFiscalBlock({ ticket }: { ticket: any }) {
       ) : null}
 
       {hasCodes ? (
-        <div className="space-y-1 break-all font-mono text-[11px] leading-snug text-[color:var(--pos-fg)]">
+        <div className="space-y-1 break-all font-mono text-2xs leading-snug text-[color:var(--pos-fg)]">
           {nivf ? (
             <div>
               {t('fiscal.salesNivf')}: {nivf}
@@ -972,7 +1114,7 @@ function ReceiptFiscalBlock({ ticket }: { ticket: any }) {
 
       {verifyUrl ? (
         <>
-          <p className="break-all font-mono text-[10px] leading-snug text-[color:var(--pos-fg-muted)]">
+          <p className="break-all font-mono text-2xs leading-snug text-[color:var(--pos-fg-muted)]">
             {verifyUrl}
           </p>
           <FiscalVerifyQr
@@ -982,7 +1124,7 @@ function ReceiptFiscalBlock({ ticket }: { ticket: any }) {
           />
         </>
       ) : hasCodes || registered ? (
-        <p className="text-[11px] leading-snug text-[color:var(--pos-fg-muted)]">
+        <p className="text-2xs leading-snug text-[color:var(--pos-fg-muted)]">
           {t('fiscal.salesVerifyNeedsNipt')}
         </p>
       ) : null}
@@ -996,7 +1138,7 @@ function VoidedReceiptCard({
   hasTables,
 }: {
   ticket: any;
-  fmtCurrency: Intl.NumberFormat;
+  fmtCurrency: MoneyFormat;
   hasTables: boolean;
 }) {
   const { t } = useTranslation();
@@ -1010,14 +1152,14 @@ function VoidedReceiptCard({
     <div className="pos-alert overflow-hidden !p-0">
       <button
         type="button"
-        className="flex w-full items-start justify-between gap-3 border-b border-[var(--pos-border)] px-3 py-3 text-left sm:py-2.5"
+        className="flex w-full items-start justify-between gap-3 border-b border-[var(--pos-border)] px-4 py-3.5 text-left"
         onClick={() => setOpen((v) => !v)}
       >
         <div className="min-w-0">
           <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-semibold">
             {receiptLocationTitle(t, hasTables, ticket)}
             <span
-              className={`rounded-md px-2 py-0.5 text-xs font-medium ${isFullVoid ? 'bg-rose-600/20 text-rose-300' : 'bg-amber-500/20 text-amber-300'}`}
+              className={`rounded-md px-2 py-0.5 text-xs font-medium ${isFullVoid ? 'bg-danger-soft text-danger' : 'bg-warning-soft text-warning'}`}
             >
               {isFullVoid
                 ? t('common.fullyVoided')
@@ -1028,26 +1170,32 @@ function VoidedReceiptCard({
           </div>
           <div className="text-xs text-[color:var(--pos-fg-muted)]">
             {receiptStaffLine(t, hasTables, ticket?.userName)}
-            {hasTables && ticket?.covers != null
-              ? ` • ${t('common.covers')}: ${ticket.covers}`
-              : ''}
+            {hasTables && ticket?.covers != null ? (
+              <span className="whitespace-nowrap">
+                {` • ${t('common.covers')}: ${ticket.covers}`}
+              </span>
+            ) : null}
           </div>
           {!open ? (
-            <div className="mt-1 text-sm font-semibold tabular-nums text-rose-300">
+            <div className="mt-1 text-sm font-semibold tabular-nums text-danger">
               {fmtCurrency.format(Number(ticket?.subtotal || 0))}
             </div>
           ) : null}
         </div>
         <div className="max-w-[42%] shrink-0 text-right text-xs leading-snug text-[color:var(--pos-fg-muted)] sm:max-w-none sm:whitespace-nowrap">
-          {when ? when.toLocaleString() : ''}
-          <div className="mt-1 text-[11px] font-medium text-[color:var(--pos-accent)] sm:hidden">
-            {open ? '▴' : '▾'}
+          {when ? formatDateTimeShort(when) : ''}
+          <div className="mt-1 flex justify-end text-[color:var(--pos-fg-muted)] sm:hidden">
+            {open ? (
+              <IconChevronUp className="size-4" />
+            ) : (
+              <IconChevronDown className="size-4" />
+            )}
           </div>
         </div>
       </button>
 
       {open && (
-        <div className="px-3 py-2 font-mono">
+        <div className="px-4 py-3 font-mono">
           {ticket?.note ? (
             <TicketNoteLines note={String(ticket.note)} hasTables={hasTables} />
           ) : null}
@@ -1078,7 +1226,7 @@ function VoidedReceiptCard({
                             {name}
                           </div>
                         </div>
-                        <div className="text-[11px] text-[color:var(--pos-fg-muted)]">
+                        <div className="text-2xs text-[color:var(--pos-fg-muted)]">
                           {fmtCurrency.format(unit)} {t('common.each')}
                         </div>
                       </div>
@@ -1097,7 +1245,7 @@ function VoidedReceiptCard({
               <span className="text-[color:var(--pos-fg-muted)]">
                 {t('common.voidedTotal')}
               </span>
-              <span className="font-semibold text-rose-300">
+              <span className="font-semibold text-danger">
                 {fmtCurrency.format(Number(ticket?.subtotal || 0))}
               </span>
             </div>

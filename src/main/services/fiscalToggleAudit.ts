@@ -12,6 +12,7 @@
 import { prisma } from '@db/client';
 import { notifyAdminsAndActor } from './adminAlerts';
 import { logSecurityEvent } from './security';
+import { formatDateTimeShort } from '@shared/dateText';
 
 export const FISCAL_TOGGLE_LOG_KEY = 'fiscal:toggleLog';
 const LOG_LIMIT = 500;
@@ -107,7 +108,7 @@ export async function auditFiscalToggle(input: {
     let message: string;
     if (!isEnabled) {
       message =
-        `Fiskalizimi was switched OFF by ${who} from ${via} at ${now.toLocaleString()}.` +
+        `Fiskalizimi was switched OFF by ${who} from ${via} at ${formatDateTimeShort(now)}.` +
         ' From now on sales are NOT reported to the tax office.';
     } else {
       const lastOff = [...log].reverse().find((e) => e.enabled === false);
@@ -117,9 +118,9 @@ export async function auditFiscalToggle(input: {
           ? await salesSince(offAt)
           : null;
       message =
-        `Fiskalizimi was switched back ON by ${who} from ${via} at ${now.toLocaleString()}.` +
+        `Fiskalizimi was switched back ON by ${who} from ${via} at ${formatDateTimeShort(now)}.` +
         (offSales && offAt
-          ? ` While it was off (since ${offAt.toLocaleString()}), ${offSales.count} sale(s) worth ${offSales.total.toFixed(2)} were taken and not reported to the tax office.`
+          ? ` While it was off (since ${formatDateTimeShort(offAt)}), ${offSales.count} sale(s) worth ${offSales.total.toFixed(2)} were taken and not reported to the tax office.`
           : '');
     }
     await notifyAdminsAndActor({

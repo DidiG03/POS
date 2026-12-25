@@ -7,6 +7,9 @@
  * copy as a fallback card.
  */
 
+import { formatDateTimeShort } from './dateText';
+import { formatMoney } from './paymentDisplay';
+
 export const NOTIFICATION_KINDS = [
   'fiscal',
   'security',
@@ -408,6 +411,91 @@ export function parseNotification(
     });
   }
 
+  // main/services/overdueTables.ts: a table left open too long.
+  const overdue = raw.match(
+    /^Table (.+?) has been open for more than (\d+) hours with (?:nothing unpaid|(.+?) unpaid)/i,
+  );
+  if (overdue) {
+    // "900.00 ALL" → "900 L", the app's own money format.
+    const money = overdue[3]?.match(/^([\d.,]+)\s*([A-Za-z€$]*)$/);
+    const amount = money
+      ? formatMoney(Number(money[1].replace(/,/g, '')), money[2] || 'ALL')
+      : overdue[3];
+    const parsed = finish({
+      kind: 'ticket',
+      titleKey: 'inbox.overdueTitle',
+      summaryKey: overdue[3]
+        ? 'inbox.overdueSummary'
+        : 'inbox.overdueSummaryNothing',
+      summaryParams: {
+        where: overdue[1],
+        hours: overdue[2],
+        ...(amount ? { amount } : {}),
+      },
+      detail: clip(raw),
+      tone: 'warn',
+    });
+    // The message says "Table Salla T6": the whole place, not just the room.
+    return { ...parsed, where: overdue[1] };
+  }
+
+  // Printing (main/services/printJobNotify.ts and the print dispatcher).
+  const notPrinted = raw.match(/could not print the .+? for (.+?)\./i);
+  if (notPrinted) {
+    return finish({
+      kind: 'other',
+      titleKey: 'inbox.printFailedTitle',
+      summaryKey: 'inbox.printFailedSummary',
+      summaryParams: { where: notPrinted[1] },
+      detail: clip(raw),
+      tone: 'danger',
+    });
+  }
+  const queued = raw.match(
+    /is offline: the .+? for (.+?) has not printed yet/i,
+  );
+  if (queued) {
+    return finish({
+      kind: 'other',
+      titleKey: 'inbox.printQueuedTitle',
+      summaryKey: 'inbox.printQueuedSummary',
+      summaryParams: { where: queued[1] },
+      detail: clip(raw),
+      tone: 'warn',
+    });
+  }
+  const printerKind: Array<[RegExp, string]> = [
+    [/^printer is out of paper/i, 'PAPER_OUT'],
+    [/^printer has a paper jam/i, 'JAM'],
+    [/^printer cover is open/i, 'COVER_OPEN'],
+    [/^printer is offline\/unreachable/i, 'OFFLINE'],
+    [/^printing is blocked by system permissions/i, 'PERMISSION'],
+  ];
+  const kindHit = printerKind.find(([re]) => re.test(raw));
+  if (kindHit || /^printer (failed|error)/i.test(raw)) {
+    return finish({
+      kind: 'other',
+      titleKey: 'inbox.printerProblemTitle',
+      summaryKey: kindHit ? `printer.error.${kindHit[1]}` : undefined,
+      detail: clip(raw),
+      tone: 'danger',
+    });
+  }
+
+  // main/services/managerPin.ts: phones locked out after wrong PINs.
+  const paused = raw.match(
+    /manager pin approvals from phones are paused for (\d+) minutes after (\d+) wrong pins/i,
+  );
+  if (paused) {
+    return finish({
+      kind: 'security',
+      titleKey: 'inbox.pinPausedTitle',
+      summaryKey: 'inbox.pinPausedSummary',
+      summaryParams: { minutes: paused[1], count: paused[2] },
+      tone: 'danger',
+    });
+  }
+
   const firstLine = raw.split(/[.\n]/)[0]?.trim() || raw;
   return finish({
     kind: security ? 'security' : 'other',
@@ -438,6 +526,8 @@ export function formatNotificationTime(
   iso: string,
   tr: (key: string, opt?: Record<string, unknown>) => string,
   now = Date.now(),
+  /** "6 orë" instead of "6 orë më parë", for tight rows. */
+  short = false,
 ): string {
   const createdAt = new Date(iso).getTime();
   const diffMs = Math.max(
@@ -449,25 +539,89 @@ export function formatNotificationTime(
   const dayMs = 24 * hourMs;
   const weekMs = 7 * dayMs;
   if (diffMs < hourMs) {
-    return tr('time.minutesAgo', {
+    return tr(short ? 'time.minutesShort' : 'time.minutesAgo', {
       count: Math.max(1, Math.floor(diffMs / minuteMs)),
     });
   }
   if (diffMs < dayMs) {
-    return tr('time.hoursAgo', {
+    return tr(short ? 'time.hoursShort' : 'time.hoursAgo', {
       count: Math.max(1, Math.floor(diffMs / hourMs)),
     });
   }
   if (diffMs < weekMs) {
-    return tr('time.daysAgo', {
+    return tr(short ? 'time.daysShort' : 'time.daysAgo', {
       count: Math.max(1, Math.floor(diffMs / dayMs)),
     });
   }
+  return formatDateTimeShort(iso);
+}
+
+export type NotificationDay = 'today' | 'yesterday' | 'earlier';
+
+/** One line in the inbox: the newest of a run of identical notifications. */
+export type FoldedNotification<T> = {
+  row: T;
+  /** How many identical ones this line stands for (1 = just itself). */
+  count: number;
+  /** Any of them still unread. */
+  unread: boolean;
+};
+
+function dayOf(iso: string, now: number): NotificationDay {
   const d = new Date(iso);
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  const dd = String(d.getDate()).padStart(2, '0');
-  const yy = String(d.getFullYear()).slice(-2);
-  const hh = String(d.getHours()).padStart(2, '0');
-  const min = String(d.getMinutes()).padStart(2, '0');
-  return `${dd}/${mm}/${yy} ${hh}:${min}`;
+  if (!Number.isFinite(d.getTime())) return 'earlier';
+  const start = new Date(now);
+  start.setHours(0, 0, 0, 0);
+  const t = d.getTime();
+  if (t >= start.getTime()) return 'today';
+  if (t >= start.getTime() - 24 * 60 * 60 * 1000) return 'yesterday';
+  return 'earlier';
+}
+
+/**
+ * The inbox by day (today, yesterday, earlier), newest first, with the
+ * same notification for the same place folded into one line with a count:
+ * five "did not print at Salla T6" rows read as one line "×5".
+ */
+export function foldNotificationsByDay<
+  T extends {
+    message: string;
+    type?: string;
+    createdAt: string;
+    readAt: string | null;
+  },
+>(
+  items: T[],
+  now = Date.now(),
+): Array<{ day: NotificationDay; items: Array<FoldedNotification<T>> }> {
+  const sorted = [...items].sort(
+    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+  );
+  const days = new Map<NotificationDay, Map<string, FoldedNotification<T>>>();
+  for (const row of sorted) {
+    const day = dayOf(row.createdAt, now);
+    const p = parseNotification(row.message, row.type);
+    const key = [
+      p.titleKey,
+      JSON.stringify(p.titleParams || {}),
+      p.summaryKey || '',
+      JSON.stringify(p.summaryParams || {}),
+      p.where || '',
+      // Two invoices of one table are two problems, not a repeat.
+      p.docId || '',
+      p.kind === 'fiscal' ? p.detail || '' : '',
+    ].join('|');
+    const bucket = days.get(day) || new Map<string, FoldedNotification<T>>();
+    const hit = bucket.get(key);
+    if (hit) {
+      hit.count += 1;
+      hit.unread = hit.unread || !row.readAt;
+    } else {
+      bucket.set(key, { row, count: 1, unread: !row.readAt });
+    }
+    days.set(day, bucket);
+  }
+  return (['today', 'yesterday', 'earlier'] as const)
+    .filter((d) => days.has(d))
+    .map((d) => ({ day: d, items: [...days.get(d)!.values()] }));
 }

@@ -4,9 +4,11 @@
  * `POS_LICENSE_BYPASS=1` skipped the licence check and `POS_VAULT=0` skipped
  * the till's encryption in the packaged release too: anyone able to start
  * the app with an environment variable (a shortcut, a launch script) ran an
- * unlicensed till with a plaintext ledger. A packaged build now ignores both;
- * there the licence is always checked and encryption is off only when the
- * owner turned Disk protection off in Admin.
+ * unlicensed till with a plaintext ledger. `POS_BILLING_URL` did the same by
+ * another way: a till sent to a server of one's own is told that any licence
+ * is good. A packaged build now ignores all three; there the licence is
+ * always checked with the released server, and encryption is off only when
+ * the owner turned Disk protection off in Admin.
  *
  * Free of Electron imports: `entry.ts` calls it before the app loads, and
  * tests call it directly.
@@ -19,6 +21,15 @@ export function licenseBypassAllowed(
 ): boolean {
   if (packaged) return false;
   return String(envValue || '').trim() === '1';
+}
+
+/** The billing server a till asks about its licence. */
+export function effectiveBillingUrl(input: {
+  packaged: boolean;
+  envValue: string | undefined;
+  released: string;
+}): string {
+  return input.packaged ? input.released : String(input.envValue || '').trim();
 }
 
 /**

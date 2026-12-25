@@ -6,6 +6,7 @@ import type {
   TextareaHTMLAttributes,
 } from 'react';
 import { useId } from 'react';
+import { useTranslation } from 'react-i18next';
 import { cn } from './cn';
 import { IconSearch, IconClose } from '../icons';
 
@@ -34,7 +35,7 @@ export function Field({
       ) : null}
       {children}
       {error ? (
-        <div className="mt-1.5 text-[12px] text-rose-300">{error}</div>
+        <div className="mt-1.5 text-xs text-danger">{error}</div>
       ) : hint ? (
         <div className="pos-hint mt-1.5">{hint}</div>
       ) : null}
@@ -59,7 +60,7 @@ export function Input({ className, invalid, icon, ...rest }: InputProps) {
         <input
           className={cn(
             'pos-input pl-9',
-            invalid && 'border-rose-500/60',
+            invalid && 'border-danger-line',
             className,
           )}
           {...rest}
@@ -69,7 +70,7 @@ export function Input({ className, invalid, icon, ...rest }: InputProps) {
   }
   return (
     <input
-      className={cn('pos-input', invalid && 'border-rose-500/60', className)}
+      className={cn('pos-input', invalid && 'border-danger-line', className)}
       {...rest}
     />
   );
@@ -87,7 +88,7 @@ export function Textarea({
   return (
     <textarea
       rows={rows}
-      className={cn('pos-input', invalid && 'border-rose-500/60', className)}
+      className={cn('pos-input', invalid && 'border-danger-line', className)}
       {...rest}
     />
   );
@@ -104,7 +105,7 @@ export function Select({
 }) {
   return (
     <select
-      className={cn('pos-input', invalid && 'border-rose-500/60', className)}
+      className={cn('pos-input', invalid && 'border-danger-line', className)}
       {...rest}
     >
       {children}
@@ -124,6 +125,7 @@ export function SearchInput({
   onValueChange: (next: string) => void;
 }) {
   const id = useId();
+  const { t } = useTranslation();
   return (
     <div className={cn('relative min-w-0', className)}>
       <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-500">
@@ -147,7 +149,7 @@ export function SearchInput({
           onClick={() => onValueChange('')}
           className="absolute right-1.5 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded text-gray-500 hover:bg-white/8 hover:text-gray-200"
           style={{ minHeight: 0 }}
-          aria-label="Clear"
+          aria-label={t('common.clear')}
         >
           <IconClose className="size-[14px]" />
         </button>
@@ -182,7 +184,7 @@ export function Switch({
       className={cn(
         'relative inline-flex h-[1.5rem] w-[2.625rem] shrink-0 items-center rounded-full border transition-colors duration-100',
         'before:absolute before:left-1/2 before:top-1/2 before:size-11 before:-translate-x-1/2 before:-translate-y-1/2',
-        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/50',
+        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50',
         checked
           ? 'border-transparent bg-[var(--pos-accent)]'
           : 'border-[var(--pos-border-strong)] bg-[var(--pos-surface-3)]',

@@ -29,6 +29,7 @@ const {
   buildEscpos,
   buildHtml,
   sendSerial,
+  notice,
 } = vi.hoisted(() => {
   async function defaultSendNetwork(
     _ip: string,
@@ -49,6 +50,12 @@ const {
   const buildEscpos = vi.fn(() => Buffer.from('ESCPOS'));
   const buildHtml = vi.fn(() => '<html/>');
   const sendSerial = vi.fn(async () => ({ ok: true }));
+  // Who gets told about a slip that did not print, and what.
+  const notice = {
+    queued: vi.fn(async (_args: any) => undefined),
+    failed: vi.fn(async (_args: any) => undefined),
+    noPrinter: vi.fn(() => undefined),
+  };
   return {
     defaultSendNetwork,
     findMenuItems,
@@ -62,8 +69,15 @@ const {
     buildEscpos,
     buildHtml,
     sendSerial,
+    notice,
   };
 });
+
+vi.mock('./printJobNotify', () => ({
+  notifyStationPrintQueued: notice.queued,
+  notifyStationPrintFailed: notice.failed,
+  notifyNoPrinter: notice.noPrinter,
+}));
 
 vi.mock('@db/client', () => ({
   prisma: {
@@ -128,6 +142,7 @@ beforeEach(() => {
   sendSerial.mockReset().mockResolvedValue({ ok: true });
   buildEscpos.mockClear();
   buildHtml.mockClear();
+  for (const f of Object.values(notice)) f.mockClear();
 });
 
 // ---- profileMode --------------------------------------------------------
@@ -1270,33 +1285,90 @@ describe('dispatchTicket retry-queue integration', () => {
     );
   });
 
-  it('does NOT enqueue a retry for permanent (non-transient) errors', async () => {
-    sendNetwork.mockImplementation(async (..._args: unknown[]) => ({
-      ok: false,
-      error: 'out of paper',
-    }));
-    await dispatchTicket(
+  const oneReceiptPrinter = {
+    printers: [
       {
-        area: 'A',
-        tableLabel: 'T1',
-        items: [],
-        meta: { kind: 'PAYMENT' },
-      } as any,
-      {
-        printers: [
-          {
-            id: 'r',
-            name: 'R',
-            enabled: true,
-            mode: 'NETWORK',
-            ip: '10.0.0.1',
-            port: 9100,
-          },
-        ],
-      } as any,
-      { retries: 0, persistRetryOnTransientFailure: true },
-    );
+        id: 'r',
+        name: 'R',
+        enabled: true,
+        mode: 'NETWORK',
+        ip: '10.0.0.1',
+        port: 9100,
+      },
+    ],
+  } as any;
+  const slip = (kind: string) =>
+    ({ area: 'A', tableLabel: 'T1', items: [], meta: { kind } }) as any;
+  const keep = { retries: 0, persistRetryOnTransientFailure: true };
+
+  it('keeps a slip waiting cannot fix under Printer jobs, and says so once', async () => {
+    // It used to be dropped: not retried, not listed, nothing to reprint.
+    sendNetwork.mockResolvedValue({ ok: false, error: 'out of paper' } as any);
+    const r = await dispatchTicket(slip('PAYMENT'), oneReceiptPrinter, keep);
+    expect(r).toMatchObject({ ok: false, willRetry: false });
+    expect(printJobCreate).toHaveBeenCalledTimes(1);
+    const { data } = printJobCreate.mock.calls[0][0] as any;
+    expect(data).toMatchObject({
+      status: 'FAILED',
+      printerProfileId: 'r',
+      lastError: 'out of paper',
+    });
+    expect(data.nextAttemptAt).toBeUndefined();
+    expect(notice.failed).toHaveBeenCalledTimes(1);
+    expect(notice.failed.mock.calls[0][0]).toMatchObject({
+      printerId: 'r',
+      printerName: 'R',
+    });
+    expect(notice.queued).not.toHaveBeenCalled();
+  });
+
+  it('says once that a slip waits for its printer, and that it will print', async () => {
+    sendNetwork.mockResolvedValue({ ok: false, error: 'ECONNREFUSED' } as any);
+    const r = await dispatchTicket(slip('PAYMENT'), oneReceiptPrinter, keep);
+    expect(r).toMatchObject({ ok: false, willRetry: true });
+    expect(notice.queued).toHaveBeenCalledTimes(1);
+    expect(notice.queued.mock.calls[0][0]).toMatchObject({ printerId: 'r' });
+    expect(notice.failed).not.toHaveBeenCalled();
+  });
+
+  it('does not promise a slip the retry queue could not take', async () => {
+    sendNetwork.mockResolvedValue({ ok: false, error: 'ECONNREFUSED' } as any);
+    printJobCreate.mockRejectedValue(new Error('database is locked'));
+    const r = await dispatchTicket(slip('ORDER'), oneReceiptPrinter, keep);
+    expect(r).toMatchObject({ ok: false, willRetry: false });
+    expect(notice.failed).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves a report to whoever asked for it', async () => {
+    sendNetwork.mockResolvedValue({ ok: false, error: 'out of paper' } as any);
+    const r = await dispatchTicket(slip('Z_REPORT'), oneReceiptPrinter, keep);
+    expect(r.ok).toBe(false);
     expect(printJobCreate).not.toHaveBeenCalled();
+    expect(notice.failed).not.toHaveBeenCalled();
+  });
+
+  it('says that no printer is set up, for slips but not for a quiet try', async () => {
+    await dispatchTicket(slip('ORDER'), {} as any, keep);
+    expect(notice.noPrinter).toHaveBeenCalledTimes(1);
+    await dispatchTicket(slip('ORDER'), {} as any);
+    expect(notice.noPrinter).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a slip whose background print broke down before a printer', async () => {
+    const broken = Object.defineProperty(slip('ORDER'), 'items', {
+      get: () => {
+        throw new Error('unreadable order');
+      },
+    });
+    const done = await new Promise<any>((resolve) =>
+      fireDispatchTicket(broken, oneReceiptPrinter, keep, resolve),
+    );
+    expect(done.ok).toBe(false);
+    expect((printJobCreate.mock.calls[0][0] as any).data).toMatchObject({
+      status: 'FAILED',
+      printerProfileId: 'r',
+    });
+    expect(notice.failed).toHaveBeenCalledTimes(1);
   });
 
   it('routed ORDER: only re-enqueues the bucket whose printer failed', async () => {

@@ -44,19 +44,19 @@ export function lineSendState(
 }
 
 /**
- * Icon and colour token per state. Shape and text, not colour alone, tell
+ * Colour token per state (the chip draws its own icon). Shape and text, not colour alone, tell
  * the states apart (colour-blind staff).
  */
 export const LINE_STATE_LOOK: Record<
   LineSendState,
-  { icon: string; tone: 'muted' | 'amber' | 'sky' | 'green' }
+  { tone: 'muted' | 'amber' | 'sky' | 'green' }
 > = {
-  NOT_SENT: { icon: '○', tone: 'muted' },
-  QUEUED: { icon: '⏸', tone: 'amber' },
-  SENDING: { icon: '↻', tone: 'sky' },
-  SENT: { icon: '✓', tone: 'green' },
-  IN_KITCHEN: { icon: '🔥', tone: 'amber' },
-  DONE: { icon: '✓✓', tone: 'green' },
+  NOT_SENT: { tone: 'muted' },
+  QUEUED: { tone: 'amber' },
+  SENDING: { tone: 'sky' },
+  SENT: { tone: 'green' },
+  IN_KITCHEN: { tone: 'amber' },
+  DONE: { tone: 'green' },
 };
 
 /** The connection bar: hidden, offline, sending, or a brief "all sent". */

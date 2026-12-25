@@ -376,12 +376,32 @@ export async function listWaiterFloorOrders(
   if (enabled.length === 0 || !waiterUserId) return [];
 
   const enabledSet = new Set(enabled);
+  const floor = await getFloorSnapshot();
+  const ownerByTable = new Map<string, number>();
+  for (const row of floor.tables) {
+    const uid = Number(row?.userId || 0);
+    if (uid > 0) ownerByTable.set(`${row.area}:${row.label}`, uid);
+  }
+
+  // Ask for this waiter's tables and tickets, newest first. This read any
+  // 100 open rows of a station: where nobody bumps (a bar without a screen)
+  // those are weeks old, and no new order reached anyone's list.
+  const ownTables = floor.tables
+    .filter((row) => Number(row?.userId || 0) === waiterUserId)
+    .map((row) => ({ area: row.area, tableLabel: row.label }));
+  const ticket = {
+    OR: [
+      { userId: waiterUserId },
+      ...(ownTables.length ? [{ order: { OR: ownTables } }] : []),
+    ],
+  };
 
   const byTicket = new Map<number, any>();
   for (const station of enabled) {
     const rows = await (prisma as any).kdsTicketStation.findMany({
-      where: kdsStationListWhere(station, 'NEW'),
+      where: { ...kdsStationListWhere(station, 'NEW'), ticket },
       include: { ticket: { include: { order: true } } },
+      orderBy: { id: 'desc' },
       take: 100,
     });
     for (const row of rows as any[]) {
@@ -403,12 +423,6 @@ export async function listWaiterFloorOrders(
     })
     .catch(() => null);
   const waiterName = waiter?.displayName ?? null;
-  const floor = await getFloorSnapshot();
-  const ownerByTable = new Map<string, number>();
-  for (const row of floor.tables) {
-    const uid = Number(row?.userId || 0);
-    if (uid > 0) ownerByTable.set(`${row.area}:${row.label}`, uid);
-  }
 
   const out: KdsFloorOrder[] = [];
   for (const ticket of tickets) {

@@ -20,9 +20,10 @@ export function sqliteFileUrl(file: string): string {
 export function sqliteConnectionUrl(
   raw: string | undefined | null,
   fallback = 'file:./dev.db',
+  connections = SQLITE_CONNECTION_LIMIT,
 ): string {
   const url = String(raw || '').trim() || fallback;
   if (/[?&]connection_limit=/i.test(url)) return url;
-  const extra = `connection_limit=${SQLITE_CONNECTION_LIMIT}`;
+  const extra = `connection_limit=${connections}`;
   return url.includes('?') ? `${url}&${extra}` : `${url}?${extra}`;
 }

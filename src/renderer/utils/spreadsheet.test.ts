@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseMenuWorkbook } from './menuImport';
 import {
-  LEGACY_XLS_MESSAGE,
+  OldExcelFileError,
   decodeCsvBytes,
   readSpreadsheet,
   sniffSpreadsheetKind,
@@ -103,7 +103,7 @@ describe('old .xls files', () => {
     ]);
     expect(sniffSpreadsheetKind(ole.buffer as ArrayBuffer)).toBe('xls');
     await expect(readSpreadsheet(ole.buffer as ArrayBuffer)).rejects.toThrow(
-      LEGACY_XLS_MESSAGE,
+      OldExcelFileError,
     );
   });
 

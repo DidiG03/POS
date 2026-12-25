@@ -9,10 +9,12 @@ import {
   BookOpen,
   Building2,
   Check,
+  CheckCheck,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  Circle,
   CircleDollarSign,
   ClipboardList,
   Clock,
@@ -33,7 +35,9 @@ import {
   MoreVertical,
   MousePointer2,
   Package,
+  Pause,
   Pencil,
+  Minus,
   Plus,
   Printer,
   Receipt,
@@ -50,7 +54,6 @@ import {
   Users,
   Utensils,
   Wifi,
-  WifiOff,
   X,
 } from 'lucide-react';
 
@@ -89,7 +92,11 @@ export const IconClose = glyph(X);
 export const IconSearch = glyph(Search);
 export const IconCopy = glyph(Copy);
 export const IconPlus = glyph(Plus);
+export const IconMinus = glyph(Minus);
 export const IconCheck = glyph(Check);
+export const IconCheckDouble = glyph(CheckCheck);
+export const IconCircle = glyph(Circle);
+export const IconPause = glyph(Pause);
 export const IconTrash = glyph(Trash2);
 export const IconEdit = glyph(Pencil);
 export const IconSettings = glyph(Settings);
@@ -116,7 +123,6 @@ export const IconGrip = glyph(GripVertical);
 export const IconMoreVertical = glyph(MoreVertical);
 export const IconKebab = IconMoreVertical;
 export const IconLock = glyph(Lock);
-export const IconWifiOff = glyph(WifiOff);
 export const IconWifi = glyph(Wifi);
 export const IconUpload = glyph(Upload);
 export const IconMoveRight = glyph(ArrowRight);

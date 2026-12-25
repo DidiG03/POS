@@ -1,4 +1,10 @@
-import type { ComponentType } from 'react';
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ComponentType,
+  type Ref,
+} from 'react';
 import { CATEGORY_ICONS, type CategoryIconId } from '@shared/categoryIcon';
 import {
   Apple,
@@ -59,8 +65,14 @@ import {
 type Glyph = ComponentType<{
   className?: string;
   strokeWidth?: number;
+  viewBox?: string;
+  ref?: Ref<SVGSVGElement>;
   'aria-hidden'?: boolean | 'true';
 }>;
+
+const STROKE = 1.75;
+/** Share of the box the glyph's longer side fills, whatever its shape. */
+const FILL = 0.92;
 
 const ICONS: Record<CategoryIconId, Glyph> = {
   utensils: Utensils,
@@ -126,7 +138,43 @@ export function CategoryGlyph({
   className?: string;
 }) {
   const Icon = ICONS[id] ?? Utensils;
-  return <Icon className={className} strokeWidth={1.75} aria-hidden />;
+  // Lucide glyphs fill their 24×24 grid unevenly (a heart nearly fills it,
+  // a cup leaves a wide margin), so side by side some looked bigger. Fit
+  // the view box to each glyph's drawn outline so they all reach the same
+  // size, and scale the stroke with it so lines stay equally thick.
+  const ref = useRef<SVGSVGElement>(null);
+  const [fit, setFit] = useState<{ id: string; vb: string; sw: number } | null>(
+    null,
+  );
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || typeof el.getBBox !== 'function') return;
+    try {
+      const b = el.getBBox();
+      const side = Math.max(b.width, b.height);
+      if (!(side > 0)) return;
+      const v = (side + STROKE) / FILL;
+      const cx = b.x + b.width / 2;
+      const cy = b.y + b.height / 2;
+      setFit({
+        id,
+        vb: `${cx - v / 2} ${cy - v / 2} ${v} ${v}`,
+        sw: (STROKE * v) / 24,
+      });
+    } catch {
+      // Not laid out (hidden, or no SVG layout): keep the plain glyph.
+    }
+  }, [id]);
+  const fitted = fit && fit.id === id ? fit : null;
+  return (
+    <Icon
+      ref={ref}
+      className={className}
+      strokeWidth={fitted ? fitted.sw : STROKE}
+      {...(fitted ? { viewBox: fitted.vb } : {})}
+      aria-hidden
+    />
+  );
 }
 
 export function CategoryIconPicker({

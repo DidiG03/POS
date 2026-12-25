@@ -14,10 +14,17 @@
  * kept here, updated whenever the settings are read or saved (`core.ts`),
  * so the code that needs it does not have to read the settings itself.
  */
-import { overdueTablesConfig } from './overdueTables';
+import { OVERDUE_TABLES_MAX_HOURS, overdueTablesConfig } from './overdueTables';
 
 const HOUR_MS = 60 * 60 * 1000;
 export const MIN_SITTING_LOOKBACK_MS = 13 * HOUR_MS;
+
+/**
+ * The longest sitting at any venue: overdue tables are only reminded of.
+ * Reports look back this far for the table behind a sale, so its waiter is
+ * the same whatever range is shown.
+ */
+export const MAX_SITTING_MS = (OVERDUE_TABLES_MAX_HOURS + 1) * HOUR_MS;
 
 let lookbackMs = MIN_SITTING_LOOKBACK_MS;
 

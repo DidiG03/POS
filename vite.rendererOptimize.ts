@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { dirname, resolve as absPath } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
@@ -87,6 +88,7 @@ export function rendererOptimize(): Pick<
       mangleBuildIdentifiers(),
       gzipHtmlDocument(),
       preloadCriticalModules(),
+      addContentSecurityPolicy(),
     ],
   };
 }
@@ -143,6 +145,56 @@ export function planGzipHtmlBody(input: {
     body: gzipSync(input.body),
     contentEncoding: 'gzip',
     setContentLength: true,
+  };
+}
+
+const INLINE_SCRIPT = /<script(?![^>]*\ssrc=)[^>]*>([\s\S]*?)<\/script>/g;
+const CHARSET_TAG = '<meta charset="UTF-8" />';
+
+/**
+ * What the built page may load and run. In every app this page holds the
+ * bridge to the till, so a script smuggled in through a product or table
+ * name must have nothing to run from: only the app's own files, and the
+ * theme script in `index.html` by its hash. A till can be at any address on
+ * the venue's network, so connections are limited by kind, not by host.
+ */
+export function contentSecurityPolicy(html: string): string {
+  const inlineScripts = [...html.matchAll(INLINE_SCRIPT)].map(
+    ([, code]) =>
+      `'sha256-${createHash('sha256').update(code).digest('base64')}'`,
+  );
+  return [
+    "default-src 'self'",
+    ["script-src 'self'", ...inlineScripts].join(' '),
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "font-src 'self' data:",
+    "connect-src 'self' http: https: wss:",
+    "object-src 'none'",
+    "frame-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+  ].join('; ');
+}
+
+/** Throws rather than building an app without its policy. */
+export function withContentSecurityPolicy(html: string): string {
+  if (!html.includes(CHARSET_TAG)) {
+    throw new Error(`index.html has no ${CHARSET_TAG}: no place for the CSP`);
+  }
+  return html.replace(
+    CHARSET_TAG,
+    () =>
+      `${CHARSET_TAG}\n    <meta http-equiv="Content-Security-Policy" content="${contentSecurityPolicy(html)}" />`,
+  );
+}
+
+/** Built apps only: the dev server's hot reload needs inline scripts. */
+function addContentSecurityPolicy(): Plugin {
+  return {
+    name: 'content-security-policy',
+    apply: 'build',
+    transformIndexHtml: { order: 'post', handler: withContentSecurityPolicy },
   };
 }
 

@@ -81,24 +81,32 @@ export function isOsUnlockAvailable(): boolean {
   }
 }
 
-export function wrapDekForOs(dek: Buffer): string | null {
+export function wrapTextForOs(text: string): string | null {
   const crypto = backend();
   if (!crypto?.isAvailable()) return null;
   try {
-    return crypto.encrypt(dekToEncryptionKey(dek));
+    return crypto.encrypt(text);
   } catch {
     return null;
   }
 }
 
-export function unwrapDekFromOs(blob: string): Buffer | null {
+export function unwrapTextFromOs(blob: string): string | null {
   const crypto = backend();
   if (!crypto?.isAvailable()) return null;
   try {
-    const hex = crypto.decrypt(blob);
-    if (!hex || !/^[0-9a-fA-F]{64}$/.test(hex)) return null;
-    return Buffer.from(hex, 'hex');
+    return crypto.decrypt(blob);
   } catch {
     return null;
   }
+}
+
+export function wrapDekForOs(dek: Buffer): string | null {
+  return wrapTextForOs(dekToEncryptionKey(dek));
+}
+
+export function unwrapDekFromOs(blob: string): Buffer | null {
+  const hex = unwrapTextFromOs(blob);
+  if (!hex || !/^[0-9a-fA-F]{64}$/.test(hex)) return null;
+  return Buffer.from(hex, 'hex');
 }

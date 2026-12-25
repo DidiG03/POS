@@ -6,6 +6,7 @@ import {
   formatTableTimer,
   TABLE_STATE_LOOK,
   type TableFloorState,
+  TABLE_FLOOR_STATE_ORDER,
   tableFloorState,
   tableIsIdle,
   tableTimerMinutes,
@@ -24,14 +25,12 @@ import { useTicketStore } from '../../stores/ticket';
 import { tableKey } from '@shared/utils/tableKey';
 import { formatMoneyCompact } from '../../utils/format';
 import { PageSpinner } from '../../components/PageSpinner';
+import { Skeleton } from '../../components/ui/Surface';
 import { Button } from '../../components/ui/Button';
+import { Sheet } from '../../components/ui/Modal';
 import { pickConfiguredArea, saneTableAreas } from '@shared/tableAreas';
 import FloorCanvas from '../components/FloorCanvas';
-import {
-  formatMergeLabel,
-  sanitizeMergeGroups,
-  type TableMergeGroup,
-} from '@shared/tableMerge';
+import { formatMergeLabel } from '@shared/tableMerge';
 import type { FloorSnapshot, FloorTableSnapshot } from '@shared/ipc';
 import { isSseHealthy, pollIntervalMs } from '../../utils/netQuality';
 import {
@@ -53,6 +52,7 @@ import { toast } from '../../stores/toasts';
 import { bootTrace } from '@shared/bootTrace';
 import { reportAppError } from '../../utils/reportAppError';
 import { retryLazyImport } from '../../utils/lazyRetry';
+import { useTableMerges } from '../useTableMerges';
 import {
   IconCard,
   IconClock,
@@ -61,22 +61,15 @@ import {
   IconPrinter,
   IconUsers,
 } from '../../components/icons';
+import { EmptyState } from '../../components/ui/Surface';
 
 type ViewMode = 'occupied' | 'covers' | 'revenue' | 'time';
 
 type TableFloorMenu = {
   label: string;
   members: string[];
-  x: number;
-  y: number;
 };
 
-function clampMenuPos(x: number, y: number, width = 224, height = 168) {
-  const pad = 8;
-  const left = Math.max(pad, Math.min(x, window.innerWidth - width - pad));
-  const top = Math.max(pad, Math.min(y, window.innerHeight - height - pad));
-  return { left, top };
-}
 function formatElapsed(ms: number) {
   const s = Math.max(0, Math.floor(ms / 1000));
   const hh = Math.floor(s / 3600);
@@ -182,28 +175,7 @@ export default function TablesPage() {
   });
   const [openLoadError, setOpenLoadError] = useState<string | null>(null);
   const [floorStuck, setFloorStuck] = useState(false);
-  const [mergeGroups, setMergeGroups] = useState<TableMergeGroup[]>([]);
-
-  const reloadMerges = useCallback(async () => {
-    if (!area) {
-      setMergeGroups([]);
-      return;
-    }
-    const groups = await window.api.layout
-      .getMerges(area)
-      .catch((e: unknown) => {
-        reportAppError(e, {
-          fallback: t('tables.mergesLoadFailed'),
-          key: `layout.merges:${area}`,
-        });
-        return [];
-      });
-    setMergeGroups(sanitizeMergeGroups(groups));
-  }, [area, t]);
-
-  useEffect(() => {
-    void reloadMerges();
-  }, [reloadMerges]);
+  const { mergeGroups, reloadMerges } = useTableMerges(area);
 
   // Offer a retry once the floor has been loading for a while.
   useEffect(() => {
@@ -219,25 +191,6 @@ export default function TablesPage() {
     if (!traceArea) return;
     if (areas.some((a) => a.name === traceArea)) setArea(traceArea);
   }, [traceArea, areas]);
-
-  useEffect(() => {
-    const onMerges = (ev: any) => {
-      const detail = (ev?.detail || {}) as { area?: string };
-      if (detail.area && area && String(detail.area) !== String(area)) return;
-      void reloadMerges();
-    };
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') void reloadMerges();
-    };
-    window.addEventListener('pos:tableMergesChanged', onMerges);
-    document.addEventListener('visibilitychange', onVisible);
-    window.addEventListener('focus', onVisible);
-    return () => {
-      window.removeEventListener('pos:tableMergesChanged', onMerges);
-      document.removeEventListener('visibilitychange', onVisible);
-      window.removeEventListener('focus', onVisible);
-    };
-  }, [area, reloadMerges]);
 
   useEffect(() => {
     const onChanged = (ev: any) => {
@@ -494,9 +447,7 @@ export default function TablesPage() {
         if (!cancelled && gen === pollGenRef.current) {
           setOpenLoaded(true);
           if (showError) {
-            setOpenLoadError(
-              'Loading occupied tables… (slow/offline network). Retrying…',
-            );
+            setOpenLoadError(t('tables.occupiedLoading'));
           }
         }
       }
@@ -644,7 +595,7 @@ export default function TablesPage() {
     for (const [label, s] of Object.entries(tableStates)) {
       // The state's colour; an idle table also gets a red ring.
       out[label] = `${TABLE_STATE_LOOK[s.state].cls}${
-        s.idle ? ' ring-4 ring-red-500 ring-offset-2' : ''
+        s.idle ? ' ring-4 ring-danger ring-offset-2' : ''
       }`;
     }
     return out;
@@ -665,12 +616,15 @@ export default function TablesPage() {
         const ms = iso ? new Date(iso).getTime() : NaN;
         out[label] = Number.isFinite(ms) ? formatElapsed(nowMs - ms) : '…';
       } else {
-        // Icon and timer, so the state reads without colour.
+        // Icon and timer, so the state reads without colour. Initials only
+        // on someone else's table: on your own they crowded the circle and
+        // told you nothing.
         const s = tableStates[label];
+        const mine = user?.id != null && ownerByTable[k] === user.id;
         out[label] =
           [
             s ? TABLE_STATE_LOOK[s.state].icon : '',
-            initialsByTable[k],
+            mine ? '' : initialsByTable[k],
             s ? formatTableTimer(s.minutes) : '',
           ]
             .filter(Boolean)
@@ -694,7 +648,28 @@ export default function TablesPage() {
     nowMs,
     formatMoney,
     tableStates,
+    ownerByTable,
+    user?.id,
   ]);
+
+  const a11yByLabel = useMemo(() => {
+    const out: Record<string, string> = {};
+    if (viewMode !== 'occupied') return out;
+    for (const [label, s] of Object.entries(tableStates)) {
+      // A table just paid was read out as "open"; and the minutes count from
+      // the last thing that happened there, not from when it opened.
+      out[label] = [
+        t(`tables.state.${s.state}`),
+        s.idle ? t('tables.state.idle') : '',
+        s.minutes == null
+          ? ''
+          : t('tables.a11yLastChange', { count: s.minutes }),
+      ]
+        .filter(Boolean)
+        .join(', ');
+    }
+    return out;
+  }, [tableStates, viewMode, t]);
 
   const openTable = useCallback(
     (label: string, members?: string[], opts?: { pending?: PendingAction }) => {
@@ -779,21 +754,10 @@ export default function TablesPage() {
       setTableMenu({
         label: info.label,
         members,
-        x: info.clientX,
-        y: info.clientY,
       });
     },
     [area, isOpenFn, t],
   );
-
-  useEffect(() => {
-    if (!tableMenu) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setTableMenu(null);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [tableMenu]);
 
   useEffect(() => {
     setTableMenu(null);
@@ -834,9 +798,9 @@ export default function TablesPage() {
         return;
       }
       const printed = await printTicket(payload);
-      if (printed?.queued) {
+      if (printed === 'later') {
         toast.warn(t('order.ticketPrintQueued'));
-      } else {
+      } else if (printed === 'sent') {
         toast.success(t('reports.ticketPrinted'));
       }
     } catch (e: unknown) {
@@ -871,17 +835,27 @@ export default function TablesPage() {
   const menuDisplayLabel = menuMembers.length
     ? formatMergeLabel(menuMembers)
     : tableMenu?.label || '';
-  const menuPos = tableMenu
-    ? clampMenuPos(tableMenu.x, tableMenu.y)
-    : { left: 0, top: 0 };
 
   if (!areasReady && !openLoaded) {
-    // A till that does not answer used to leave this spinner up for good.
+    if (!floorStuck && !openLoadError) {
+      return (
+        <div
+          className="grid grid-cols-3 gap-4 p-6"
+          aria-busy="true"
+          aria-live="polite"
+        >
+          <span className="sr-only">{t('tables.loading')}</span>
+          {Array.from({ length: 6 }, (_, i) => (
+            <Skeleton key={i} className="aspect-square rounded-full" />
+          ))}
+        </div>
+      );
+    }
     return (
       <PageSpinner
         message={
           floorStuck
-            ? t('layout.tillUnreachable')
+            ? t('common.tillUnreachable')
             : openLoadError || t('tables.loading')
         }
         spinner={!floorStuck}
@@ -900,9 +874,7 @@ export default function TablesPage() {
       <h1 className="sr-only">{t('layout.tables')}</h1>
       <div className="absolute inset-0 flex flex-col">
         {areasReady && !area ? (
-          <div className="flex-1 flex items-center justify-center text-sm text-[color:var(--pos-fg-muted)] px-6 text-center">
-            {t('tables.noAreas')}
-          </div>
+          <EmptyState className="flex-1" title={t('tables.noAreas')} />
         ) : null}
         {user && area ? (
           <FloorCanvas
@@ -916,6 +888,7 @@ export default function TablesPage() {
             emptyMessage={t('tables.noLayout')}
             colorByLabel={colorByLabel}
             badgeByLabel={badgeByLabel}
+            a11yByLabel={a11yByLabel}
             mergeGroups={mergeGroups}
             highlightLabels={traceTable ? [traceTable] : undefined}
             onTableClick={handleTableClick}
@@ -924,64 +897,73 @@ export default function TablesPage() {
         ) : null}
       </div>
 
-      {tableMenu ? (
-        <div className="fixed inset-0 z-50" onClick={() => setTableMenu(null)}>
-          <div
-            role="menu"
-            className="absolute w-56 rounded-lg border border-[var(--pos-border)] bg-[var(--pos-surface)] shadow-2xl overflow-hidden"
-            style={{ left: menuPos.left, top: menuPos.top }}
-            onClick={(e) => e.stopPropagation()}
+      <Sheet
+        open={tableMenu != null}
+        onClose={() => {
+          if (menuBusy) return;
+          setTableMenu(null);
+        }}
+        title={
+          menuDisplayLabel
+            ? t('tables.tableLabel', { label: menuDisplayLabel })
+            : t('tables.quickMenu')
+        }
+      >
+        <div className="flex flex-col gap-2">
+          <Button
+            block
+            icon={<IconPrinter />}
+            disabled={menuBusy}
+            onClick={() => void printMenuTicket()}
           >
-            <div className="px-3 py-2 border-b border-[var(--pos-border)]">
-              <div className="text-[10px] uppercase tracking-wide text-[color:var(--pos-fg-muted)]">
-                {t('tables.quickMenu')}
-              </div>
-              <div className="font-semibold truncate">
-                {t('tables.tableLabel', { label: menuDisplayLabel })}
-              </div>
-            </div>
-            <div className="p-1.5 space-y-1">
-              <button
-                type="button"
-                role="menuitem"
-                disabled={menuBusy}
-                className="w-full flex items-center gap-2 text-left px-3 py-2.5 rounded text-sm font-medium hover:bg-[var(--pos-hover)] disabled:opacity-50"
-                onClick={() => void printMenuTicket()}
-              >
-                <IconPrinter />
-                <span>{t('order.printTicket')}</span>
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                disabled={menuBusy}
-                className="w-full flex items-center gap-2 text-left px-3 py-2.5 rounded text-sm font-medium hover:bg-[var(--pos-hover)] disabled:opacity-50"
-                onClick={payMenuTicket}
-              >
-                <IconCard />
-                <span>{t('tables.payTicket')}</span>
-              </button>
-            </div>
-          </div>
+            {t('order.printTicket')}
+          </Button>
+          <Button
+            block
+            variant="primary"
+            icon={<IconCard />}
+            disabled={menuBusy}
+            onClick={payMenuTicket}
+          >
+            {t('tables.payTicket')}
+          </Button>
         </div>
-      ) : null}
+      </Sheet>
 
-      <div className="absolute top-0 left-0 right-0 z-10 flex items-start justify-end gap-3 px-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pt-3 pointer-events-none">
-        <div className="pointer-events-auto flex gap-2 overflow-x-auto no-scrollbar max-w-full">
-          {areas.map((a) => (
-            <button
-              key={a.name}
-              type="button"
-              aria-pressed={area === a.name}
-              className={`pos-floor-chip ${
-                area === a.name ? 'pos-floor-chip--active' : ''
-              }`}
-              onClick={() => setArea(a.name)}
-            >
-              {a.name}
-            </button>
-          ))}
-        </div>
+      <div className="absolute top-0 left-0 right-0 z-10 flex items-start justify-between gap-3 px-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pt-3 pointer-events-none">
+        {area ? (
+          <FloorSummary
+            total={areas.find((a) => a.name === area)?.count ?? 0}
+            states={tableStates}
+          />
+        ) : (
+          <span />
+        )}
+        {/* One area has nothing to switch to: a lone bright chip only
+            took the corner. Two or more sit in one segmented bar, like
+            the view switch at the bottom. */}
+        {areas.length > 1 ? (
+          <div
+            role="tablist"
+            className="pointer-events-auto pos-floor-dock max-w-full overflow-x-auto no-scrollbar"
+          >
+            {areas.map((a) => (
+              <button
+                key={a.name}
+                type="button"
+                role="tab"
+                aria-selected={area === a.name}
+                className={`pos-floor-chip ${
+                  area === a.name ? 'pos-floor-chip--active' : ''
+                }`}
+                onClick={() => setArea(a.name)}
+                title={a.name}
+              >
+                {a.name}
+              </button>
+            ))}
+          </div>
+        ) : null}
       </div>
 
       <div className="absolute bottom-0 left-0 right-0 z-10 flex justify-center px-3 pb-3 sm:pb-[max(0.75rem,env(safe-area-inset-bottom))] pointer-events-none">
@@ -1020,6 +1002,111 @@ export default function TablesPage() {
   );
 }
 
+/**
+ * "2 busy · 6 free" in the corner of the floor plan. A tap opens what each
+ * table colour and mark means, with how many tables are in each state now.
+ */
+function FloorSummary({
+  total,
+  states,
+}: {
+  total: number;
+  states: Record<
+    string,
+    { state: TableFloorState; minutes: number | null; idle: boolean }
+  >;
+}) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const boxRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    // Any tap outside, or Escape, puts it away.
+    const onDown = (e: PointerEvent) => {
+      if (!boxRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('pointerdown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+  const rows = Object.values(states);
+  const busy = rows.filter((r) => r.state !== 'paid').length;
+  const free = Math.max(0, total - busy);
+  const idle = rows.filter((r) => r.idle).length;
+  const countOf = (st: TableFloorState) =>
+    st === 'free' ? free : rows.filter((r) => r.state === st).length;
+  return (
+    <div ref={boxRef} className="pointer-events-auto relative">
+      <button
+        type="button"
+        className="pos-floor-dock pos-floor-summary"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        title={t('tables.legend')}
+      >
+        <span className="pos-floor-summary-dot pos-floor-summary-dot--busy" />
+        <span className="tabular-nums">
+          {t('tables.summaryBusy', { count: busy })}
+        </span>
+        <span className="text-[color:var(--pos-fg-muted)]">·</span>
+        <span className="tabular-nums text-[color:var(--pos-fg-muted)]">
+          {t('tables.summaryFree', { count: free })}
+        </span>
+        {idle > 0 ? (
+          <span className="pos-floor-summary-idle tabular-nums">
+            {t('tables.summaryIdle', { count: idle })}
+          </span>
+        ) : null}
+      </button>
+      {open ? (
+        <div
+          className="pos-floor-legend"
+          role="dialog"
+          aria-label={t('tables.legend')}
+        >
+          <div className="pos-section-label mb-2">{t('tables.legend')}</div>
+          <ul className="flex flex-col gap-1.5">
+            {TABLE_FLOOR_STATE_ORDER.map((st) => (
+              <li key={st} className="flex items-center gap-2.5">
+                <span
+                  className={`pos-floor-legend-swatch ${
+                    st === 'free'
+                      ? 'pos-floor-legend-swatch--free'
+                      : TABLE_STATE_LOOK[st].cls
+                  }`}
+                  aria-hidden
+                >
+                  {TABLE_STATE_LOOK[st].icon}
+                </span>
+                <span className="flex-1">{t(`tables.state.${st}`)}</span>
+                <span className="tabular-nums text-[color:var(--pos-fg-muted)]">
+                  {countOf(st)}
+                </span>
+              </li>
+            ))}
+            <li className="flex items-center gap-2.5">
+              <span
+                className="pos-floor-legend-swatch pos-floor-legend-swatch--free ring-2 ring-danger"
+                aria-hidden
+              />
+              <span className="flex-1">{t('tables.state.idle')}</span>
+              <span className="tabular-nums text-[color:var(--pos-fg-muted)]">
+                {idle}
+              </span>
+            </li>
+          </ul>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function ModeButton({
   active,
   onClick,
@@ -1040,7 +1127,7 @@ function ModeButton({
       aria-pressed={active}
     >
       <span className={active ? 'opacity-100' : 'opacity-80'}>{children}</span>
-      <span className="text-xs sm:text-sm">{label}</span>
+      <span className="pos-floor-mode-label text-xs sm:text-sm">{label}</span>
     </button>
   );
 }

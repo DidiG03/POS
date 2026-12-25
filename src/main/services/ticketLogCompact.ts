@@ -5,6 +5,7 @@ import {
   sessionKeyIsSafeToCompact,
   type SessionKeyRow,
 } from '@shared/ticketRevenue';
+import { readByIds } from './ledgerReads';
 import { buildTableSessionKey, TABLE_SESSION_KEY_SEP } from './tableSession';
 
 /**
@@ -118,21 +119,43 @@ export async function applyTicketLogSessionKeys(
   return keyed;
 }
 
+/** The separator of older keys. A key with either one always groups. */
+const OLD_SESSION_KEY_SEP = '\u0000';
+
+/**
+ * Rows that may still need a key.
+ *
+ * Runs on every boot, before the phones can connect. Id and key, in key
+ * order, come from the index alone; asking for the table too read every
+ * ticket of the year.
+ */
+async function loadUntaggedLogs(client: BackfillClient) {
+  const candidates: Array<{ id: number; sessionKey: string | null }> =
+    await client.ticketLog.findMany({
+      where: {
+        OR: [
+          { sessionKey: null },
+          { NOT: { sessionKey: { contains: TABLE_SESSION_KEY_SEP } } },
+        ],
+      },
+      select: { id: true, sessionKey: true },
+      orderBy: { sessionKey: 'asc' },
+    });
+  const ids = candidates
+    .filter((row) => !row.sessionKey?.includes(OLD_SESSION_KEY_SEP))
+    .map((row) => row.id);
+  return readByIds(ids, (some) =>
+    client.ticketLog.findMany({
+      where: { id: { in: some } },
+      select: { area: true, tableLabel: true, sessionKey: true },
+    }),
+  );
+}
+
 async function loadUnkeyedTableLogs(
   client: BackfillClient,
 ): Promise<SessionKeyRow[]> {
-  // A key with the separator always groups (`sessionKeyCanGroup`), so only
-  // the rest can be legacy. Filtering here keeps a year of history from
-  // being read into JS on every boot, before the LAN API can start.
-  const tagged = await client.ticketLog.findMany({
-    where: {
-      OR: [
-        { sessionKey: null },
-        { NOT: { sessionKey: { contains: TABLE_SESSION_KEY_SEP } } },
-      ],
-    },
-    select: { area: true, tableLabel: true, sessionKey: true },
-  });
+  const tagged = await loadUntaggedLogs(client);
   const want = new Set<string>();
   for (const t of tagged as Array<{
     area?: string;

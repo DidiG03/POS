@@ -5,6 +5,24 @@ import { NotificationsPanel, type NotificationRow } from './NotificationsPanel';
 import { Button } from './ui/Button';
 import { SpinnerGlyph } from './SpinnerGlyph';
 import { reportAppError } from '../utils/reportAppError';
+import { EmptyState } from './ui/Surface';
+import { IconPrinter } from './icons';
+import { peekTabSnapshot, putTabSnapshot } from '../utils/tabSnapshot';
+
+const listKey = (userId: number) => `notif:list:${userId}`;
+const requestsKey = (userId: number) => `notif:requests:${userId}`;
+const PRINT_JOBS_KEY = 'notif:printJobs';
+
+/** True when this inbox has been shown before in this session. */
+export function notificationsInboxCached(
+  userId: number,
+  hasTables: boolean,
+): boolean {
+  return (
+    peekTabSnapshot(listKey(userId)) !== undefined &&
+    (!hasTables || peekTabSnapshot(requestsKey(userId)) !== undefined)
+  );
+}
 
 export function emitNotificationsUnread(count: number): void {
   try {
@@ -36,8 +54,14 @@ export function NotificationsInbox({
   /** Fires once the first fetch for this inbox has finished. */
   onReady?: () => void;
 }) {
-  const [listReady, setListReady] = useState(false);
-  const [requestsReady, setRequestsReady] = useState(!hasTables);
+  // Shown before: paint the last lists at once and refresh behind them,
+  // instead of a spinner or skeleton on every visit.
+  const [listReady, setListReady] = useState(
+    () => peekTabSnapshot(listKey(userId)) !== undefined,
+  );
+  const [requestsReady, setRequestsReady] = useState(
+    () => !hasTables || peekTabSnapshot(requestsKey(userId)) !== undefined,
+  );
   const ready = listReady && requestsReady;
   const readySent = useRef(false);
   const onListReady = useCallback(() => setListReady(true), []);
@@ -95,7 +119,9 @@ function NotificationsList({
   onNavigate?: () => void;
   onReady?: () => void;
 }) {
-  const [items, setItems] = useState<NotificationRow[]>([]);
+  const [items, setItems] = useState<NotificationRow[]>(
+    () => peekTabSnapshot<NotificationRow[]>(listKey(userId)) ?? [],
+  );
   const onReadyRef = useRef(onReady);
   onReadyRef.current = onReady;
   const onCountRef = useRef(onCount);
@@ -116,6 +142,7 @@ function NotificationsList({
       }
       if (cancelled) return;
       const rows = Array.isArray(all) ? all : [];
+      putTabSnapshot(listKey(userId), rows);
       setItems(rows);
       const unread = rows.filter((n) => !n?.readAt).length;
       onCountRef.current?.(unread);
@@ -159,7 +186,7 @@ function OwnerRequests({
       note?: string | null;
       createdAt: string;
     }>
-  >([]);
+  >(() => peekTabSnapshot<any[]>(requestsKey(userId)) ?? []);
   // A tablet on shaky Wi-Fi gets double-tapped. Without this the same request
   // is decided twice, and the second decision runs against a row the host has
   // already moved on from.
@@ -172,6 +199,7 @@ function OwnerRequests({
     (async () => {
       const r = await window.api.requests.listForOwner(userId).catch(() => []);
       if (cancelled) return;
+      putTabSnapshot(requestsKey(userId), r);
       setRows(r);
       onReadyRef.current?.();
     })();
@@ -182,37 +210,34 @@ function OwnerRequests({
 
   if (!rows.length) return null;
   return (
-    <div className="mb-2 border-b border-[var(--pos-border)] pb-2">
-      <div className="pos-section-label mb-1.5 flex items-center gap-2 px-1">
+    <section className="mb-4">
+      <div className="pos-section-label mb-2 flex items-center gap-2">
         <span>{t('layout.orderRequests')}</span>
-        <span className="rounded-full bg-amber-500/20 px-1.5 text-[11px] font-semibold tabular-nums text-amber-300">
+        <span className="pos-notif-count !bg-warning-soft !text-warning">
           {rows.length}
         </span>
-        <span className="text-[11px] font-normal text-amber-300">
-          {t('layout.actionNeeded')}
-        </span>
       </div>
-      <ul className="space-y-1.5">
+      <ul className="pos-notif-list">
         {rows.map((r) => (
-          <li key={r.id} className="pos-order-card !p-2.5">
+          <li key={r.id} className="px-3 py-2.5">
             <div className="flex items-center justify-between gap-2">
-              <div className="min-w-0 truncate text-[13px] font-medium">
+              <div className="min-w-0 truncate text-ui font-medium">
                 {t('layout.requestNumber', {
                   area: r.area,
                   table: r.tableLabel,
                   id: r.id,
                 })}
               </div>
-              <span className="shrink-0 text-[11px] tabular-nums text-[color:var(--pos-fg-muted)]">
+              <span className="shrink-0 text-2xs tabular-nums text-[color:var(--pos-fg-muted)]">
                 {formatNotificationTime(r.createdAt, t)}
               </span>
             </div>
             {r.note && (
-              <div className="mt-0.5 text-[12px] text-[color:var(--pos-fg-muted)]">
+              <div className="mt-0.5 text-xs text-[color:var(--pos-fg-muted)]">
                 {r.note}
               </div>
             )}
-            <div className="mt-1.5 text-[12px]">
+            <div className="mt-1.5 text-xs">
               {Array.isArray(r.items) && r.items.length ? (
                 <ul className="space-y-0.5">
                   {r.items.map((it: any, idx: number) => (
@@ -227,9 +252,7 @@ function OwnerRequests({
                   ))}
                 </ul>
               ) : (
-                <div className="text-[color:var(--pos-fg-muted)]">
-                  {t('common.noItems')}
-                </div>
+                <EmptyState compact title={t('common.noItems')} />
               )}
             </div>
             <div className="mt-2 flex gap-2">
@@ -280,7 +303,7 @@ function OwnerRequests({
           </li>
         ))}
       </ul>
-    </div>
+    </section>
   );
 }
 
@@ -288,7 +311,7 @@ function OwnerRequests({
 function PrinterJobs({ refreshKey = 0 }: { refreshKey?: number }) {
   const { t } = useTranslation();
   const [rows, setRows] = useState<import('@shared/ipc').StationPrintJobDTO[]>(
-    [],
+    () => peekTabSnapshot(PRINT_JOBS_KEY) ?? [],
   );
   const [busy, setBusy] = useState<number | null>(null);
 
@@ -298,7 +321,10 @@ function PrinterJobs({ refreshKey = 0 }: { refreshKey?: number }) {
     if (!list) return;
     (async () => {
       const r = await list().catch(() => []);
-      if (!cancelled) setRows(Array.isArray(r) ? r : []);
+      if (cancelled) return;
+      const next = Array.isArray(r) ? r : [];
+      putTabSnapshot(PRINT_JOBS_KEY, next);
+      setRows(next);
     })();
     return () => {
       cancelled = true;
@@ -306,55 +332,97 @@ function PrinterJobs({ refreshKey = 0 }: { refreshKey?: number }) {
   }, [refreshKey]);
 
   if (!rows.length) return null;
+
+  const reprintOne = async (id: number) => {
+    const reprint = window.api.print?.reprintStationJob;
+    if (!reprint) return;
+    const res = await reprint(id);
+    if (!res?.ok) throw new Error(res?.error || '');
+    setRows((prev) => prev.filter((x) => x.id !== id));
+  };
+
   return (
-    <div className="mb-2 border-b border-[var(--pos-border)] pb-2">
-      <div className="pos-section-label mb-1.5 flex items-center gap-2 px-1">
+    <section className="mb-4">
+      <div className="pos-section-label mb-2 flex items-center gap-2">
         <span>{t('layout.printerJobs')}</span>
-        <span className="rounded-full bg-rose-500/20 px-1.5 text-[11px] font-semibold tabular-nums text-rose-300">
+        <span className="pos-notif-count !bg-danger-soft !text-danger">
           {rows.length}
         </span>
+        <span className="flex-1" />
+        {rows.length > 1 ? (
+          // One tap for the lot after the printer comes back, instead of
+          // a button per slip.
+          <Button
+            size="sm"
+            variant="ghost"
+            className="pos-notif-action"
+            disabled={busy != null}
+            loading={busy === -1}
+            onClick={async () => {
+              if (busy != null) return;
+              setBusy(-1);
+              try {
+                for (const r of rows) await reprintOne(r.id);
+              } catch (e) {
+                reportAppError(e, {
+                  fallback: t('layout.printerJobReprintFailed'),
+                  key: 'print.reprintAll',
+                });
+              } finally {
+                setBusy(null);
+              }
+            }}
+          >
+            {t('inbox.reprintAll')}
+          </Button>
+        ) : null}
       </div>
-      <ul className="space-y-1.5">
+      <ul className="pos-notif-list">
         {rows.map((r) => (
-          <li key={r.id} className="pos-order-card !p-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="min-w-0 truncate text-[13px] font-medium">
-                {[r.area, r.tableLabel].filter(Boolean).join(' ')}
-                {r.voidSlip ? ` · ${t('layout.printerJobVoid')}` : ''}
-                {(r as { kind?: string }).kind === 'receipt'
-                  ? ` · ${t('layout.printerJobReceipt')}`
-                  : ''}
-              </div>
-              <span className="shrink-0 text-[11px] tabular-nums text-[color:var(--pos-fg-muted)]">
-                {formatNotificationTime(r.sentAt, t)}
+          <li key={r.id} className="pos-notif-row pos-notif-row--unread">
+            <div className="pos-notif-hit !cursor-default hover:!bg-transparent">
+              <span className="pos-notif-icon pos-notif-icon--danger">
+                <IconPrinter className="size-4" />
               </span>
-            </div>
-            <div className="mt-0.5 text-[12px] text-[color:var(--pos-fg-muted)]">
-              {r.status === 'RETRY'
-                ? t('layout.printerJobWaiting', {
-                    printer: r.printerName || t('layout.printerJobPrinter'),
-                  })
-                : t('layout.printerJobFailed', {
-                    printer: r.printerName || t('layout.printerJobPrinter'),
-                  })}
-            </div>
-            <div className="mt-1 truncate text-[12px]">
-              {r.items.map((it) => `${it.qty}× ${it.name}`).join(', ')}
-            </div>
-            <div className="mt-2">
+              <span className="min-w-0 flex-1">
+                <span className="pos-notif-line1">
+                  <span className="pos-notif-title">
+                    {[r.area, r.tableLabel].filter(Boolean).join(' ')}
+                    {r.voidSlip ? ` · ${t('layout.printerJobVoid')}` : ''}
+                    {(r as { kind?: string }).kind === 'receipt'
+                      ? ` · ${t('layout.printerJobReceipt')}`
+                      : ''}
+                  </span>
+                  <span className="pos-notif-time">
+                    {formatNotificationTime(r.sentAt, t, Date.now(), true)}
+                  </span>
+                </span>
+                <span className="pos-notif-summary">
+                  {[
+                    r.items.map((it) => `${it.qty}× ${it.name}`).join(', '),
+                    (r.status === 'RETRY'
+                      ? t('layout.printerJobWaiting', {
+                          printer:
+                            r.printerName || t('layout.printerJobPrinter'),
+                        })
+                      : t('layout.printerJobFailed', {
+                          printer:
+                            r.printerName || t('layout.printerJobPrinter'),
+                        })
+                    ).replace(/\.$/, ''),
+                  ].join(' · ')}
+                </span>
+              </span>
               <Button
                 size="sm"
-                variant="primary"
+                className="pos-notif-action"
                 disabled={busy != null}
                 loading={busy === r.id}
                 onClick={async () => {
-                  const reprint = window.api.print?.reprintStationJob;
-                  if (!reprint || busy != null) return;
+                  if (busy != null) return;
                   setBusy(r.id);
                   try {
-                    const res = await reprint(r.id);
-                    if (!res?.ok) throw new Error(res?.error || '');
-                    setRows((prev) => prev.filter((x) => x.id !== r.id));
+                    await reprintOne(r.id);
                   } catch (e) {
                     reportAppError(e, {
                       fallback: t('layout.printerJobReprintFailed'),
@@ -371,6 +439,6 @@ function PrinterJobs({ refreshKey = 0 }: { refreshKey?: number }) {
           </li>
         ))}
       </ul>
-    </div>
+    </section>
   );
 }

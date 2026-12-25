@@ -45,6 +45,7 @@ import {
   type TicketPrintPayload,
 } from '../print';
 import {
+  notifyNoPrinter,
   notifyStationPrintFailed,
   notifyStationPrintQueued,
 } from './printJobNotify';
@@ -58,6 +59,8 @@ export type DispatchResult = {
   ok: boolean;
   failures: number;
   firstError?: string;
+  /** Every slip that failed waits in the retry queue: it prints by itself. */
+  willRetry?: boolean;
   // One entry per physical print attempt. Useful for fine-grained
   // notifications ("kitchen printer offline, bar printer ok").
   perPrinter: Array<{ profileId: string; ok: boolean; error?: string }>;
@@ -570,6 +573,52 @@ function ticketTypeFor(payload: TicketPrintPayload): string {
   return 'RECEIPT';
 }
 
+type UnprintedSlip = {
+  payload: TicketPrintPayload;
+  /** Null when it failed before a printer was picked. */
+  printerProfileId: string | null;
+  error: string;
+  priorAttempts: number;
+  printerName?: string;
+};
+
+/**
+ * A slip nothing will retry: kept as FAILED, so it is listed under Printer
+ * jobs and can be printed again, and people are told.
+ */
+async function recordUnprintedSlip(slip: UnprintedSlip): Promise<void> {
+  try {
+    await prisma.printJob.create({
+      data: {
+        type: ticketTypeFor(slip.payload) as any,
+        payloadJson: slip.payload as any,
+        status: 'FAILED' as any,
+        attempts: slip.priorAttempts,
+        lastError: slip.error || null,
+        printerProfileId: slip.printerProfileId || null,
+      } as any,
+    });
+    console.warn(
+      `[PrinterRetry] Not printed after ${slip.priorAttempts} attempt(s) (printer=${slip.printerProfileId}): ${slip.error}`,
+    );
+  } catch (e: any) {
+    // DB write failure is a real problem — surface it so we don't
+    // silently lose the retry state. A common cause is the migration
+    // not having been applied (missing `attempts` column).
+    console.error(
+      `[PrinterRetry] FAILED row write rejected: ${e?.message || e}`,
+    );
+  }
+  if (printJobIsWatched(slip.payload)) {
+    await notifyStationPrintFailed({
+      payload: slip.payload,
+      printerName: slip.printerName,
+      printerId: slip.printerProfileId,
+      error: slip.error,
+    });
+  }
+}
+
 /**
  * Persist a failed print as a RETRY row (or FAILED if exhausted). One row
  * per job: the printer-station loop updates this row on every later
@@ -582,13 +631,9 @@ function ticketTypeFor(payload: TicketPrintPayload): string {
  * A kitchen slip entering the queue tells the till, every phone and the
  * waiter who sent it (see `printJobNotify.ts`).
  */
-export async function enqueuePrintRetry(args: {
-  payload: TicketPrintPayload;
-  printerProfileId: string;
-  error: string;
-  priorAttempts: number;
-  printerName?: string;
-}): Promise<{ status: 'RETRY' | 'FAILED'; nextAttemptAt?: Date }> {
+export async function enqueuePrintRetry(
+  args: UnprintedSlip,
+): Promise<{ status: 'RETRY' | 'FAILED'; nextAttemptAt?: Date }> {
   const attempts = Math.max(1, Number(args.priorAttempts || 0));
   const station = isStationSlip(args.payload);
   // When the order was sent, so a late print can say so.
@@ -606,35 +651,7 @@ export async function enqueuePrintRetry(args: {
     firstFailedAt: Date.now(),
   });
   if (plan.status === 'FAILED') {
-    try {
-      await prisma.printJob.create({
-        data: {
-          type: ticketTypeFor(payload) as any,
-          payloadJson: payload as any,
-          status: 'FAILED' as any,
-          attempts,
-          lastError: args.error || null,
-          printerProfileId: args.printerProfileId || null,
-        } as any,
-      });
-      console.warn(
-        `[PrinterRetry] Exhausted after ${attempts} attempts (printer=${args.printerProfileId}): ${args.error}`,
-      );
-    } catch (e: any) {
-      // DB write failure is a real problem — surface it so we don't
-      // silently lose the retry state. A common cause is the migration
-      // not having been applied (missing `attempts` column).
-      console.error(
-        `[PrinterRetry] FAILED row write rejected: ${e?.message || e}`,
-      );
-    }
-    if (printJobIsWatched(payload)) {
-      await notifyStationPrintFailed({
-        payload,
-        printerName: args.printerName,
-        error: args.error,
-      });
-    }
+    await recordUnprintedSlip({ ...args, payload, priorAttempts: attempts });
     return { status: 'FAILED' };
   }
 
@@ -660,10 +677,23 @@ export async function enqueuePrintRetry(args: {
     console.error(
       `[PrinterRetry] RETRY row write rejected: ${e?.message || e}`,
     );
+    // Nothing will retry it now, so somebody has to know.
+    if (printJobIsWatched(payload)) {
+      await notifyStationPrintFailed({
+        payload,
+        printerName: args.printerName,
+        printerId: args.printerProfileId,
+        error: args.error,
+      });
+    }
     return { status: 'FAILED' };
   }
   if (printJobIsWatched(payload)) {
-    await notifyStationPrintQueued({ payload, printerName: args.printerName });
+    await notifyStationPrintQueued({
+      payload,
+      printerName: args.printerName,
+      printerId: args.printerProfileId,
+    });
   }
 
   // Wake the loop early so it doesn't snooze through this retry.
@@ -732,7 +762,10 @@ export async function nextPendingRetryAt(): Promise<Date | null> {
  * `persistRetryOnTransientFailure` (PR 3) opts the caller into the
  * retry queue: any per-destination failure with a transient-looking
  * error gets enqueued for the printer-station loop to keep retrying
- * (~4 min total). Kitchen/station callers should not await this — use
+ * (~4 min total). One that waiting cannot fix (paper, a wrong cable) is
+ * kept under Printer jobs instead. Either way the people who need to know
+ * are told from here, once, so callers only report their own outcome.
+ * Kitchen/station callers should not await this — use
  * {@link fireDispatchTicket} so a 5s connect timeout cannot freeze the
  * waiter. Payments still wait because fiscalization + `printed: false`
  * need a definite answer.
@@ -780,8 +813,18 @@ export function fireDispatchTicket(
         console.error('[print] dispatch onDone threw:', e);
       }
     })
-    .catch((e) => {
+    .catch(async (e) => {
       console.error('[print] background dispatch failed:', e);
+      if (opts?.persistRetryOnTransientFailure) {
+        const profile = pickActiveReceiptProfile(settings);
+        await recordUnprintedSlip({
+          payload,
+          printerProfileId: profile?.id ?? null,
+          printerName: profile?.name,
+          error: String((e as Error)?.message || e),
+          priorAttempts: 1,
+        });
+      }
       try {
         onDone?.({
           ok: false,
@@ -810,6 +853,7 @@ export async function dispatchTicket(
 
   const fallback = pickActiveReceiptProfile(settings);
   if (!fallback) {
+    if (opts.persistRetryOnTransientFailure) notifyNoPrinter();
     return {
       ok: false,
       failures: 1,
@@ -827,33 +871,35 @@ export async function dispatchTicket(
   // so the backoff schedule advances correctly across restarts.
   const priorAttempts = Math.max(1, Number(opts.priorAttempts ?? 1));
 
-  // Helper: persist a retry row for a single destination, if asked
-  // and the error looks transient. Swallows its own DB errors so a
-  // retry-table problem can't break a real print.
-  const maybePersistRetry = async (
+  // Helper: keep one destination's failed slip, if asked. True when it
+  // waits in the retry queue, so it will print by itself. Swallows its own
+  // DB errors so a retry-table problem can't break a real print.
+  const keepFailedSlip = async (
     bucketPayload: TicketPrintPayload,
     profileId: string,
     error?: string,
-  ) => {
+  ): Promise<boolean> => {
     if (!opts.persistRetryOnTransientFailure) {
       console.log(
         `[PrinterRetry] Not persisting (caller didn't opt in): ${error}`,
       );
-      return;
+      return false;
     }
-    if (!isTransientPrintError(error)) {
-      console.log(
-        `[PrinterRetry] Not persisting (error is not transient — won't recover by waiting): "${error}"`,
-      );
-      return;
-    }
-    await enqueuePrintRetry({
+    const slip: UnprintedSlip = {
       payload: bucketPayload,
       printerProfileId: profileId,
-      error: error || 'transient print failure',
+      error: error || 'print failed',
       priorAttempts,
       printerName: pickPrinterProfile(settings, profileId)?.name,
-    });
+    };
+    if (isTransientPrintError(error)) {
+      return (await enqueuePrintRetry(slip)).status === 'RETRY';
+    }
+    // Paper out, a wrong cable: waiting does not fix it, so nothing retries
+    // it. Such a slip used to be dropped here; reports (not watched) answer
+    // the person who asked for them instead.
+    if (printJobIsWatched(bucketPayload)) await recordUnprintedSlip(slip);
+    return false;
   };
 
   if (!routingEnabled || kind !== 'ORDER') {
@@ -864,11 +910,11 @@ export async function dispatchTicket(
     if (opts.skipIfPrinterDown && printerRecentlyDown(fallback.id)) {
       // Reads as transient so the receipt joins the retry queue.
       const error = 'Printer offline (timeout on the last attempt)';
-      await maybePersistRetry(orderedPayload, fallback.id, error);
       return {
         ok: false,
         failures: 1,
         firstError: error,
+        willRetry: await keepFailedSlip(orderedPayload, fallback.id, error),
         perPrinter: [{ profileId: fallback.id, ok: false, error }],
       };
     }
@@ -876,11 +922,13 @@ export async function dispatchTicket(
       retries,
     });
     markPrinterResult(fallback.id, r.ok, r.error);
-    if (!r.ok) await maybePersistRetry(orderedPayload, fallback.id, r.error);
+    const willRetry =
+      !r.ok && (await keepFailedSlip(orderedPayload, fallback.id, r.error));
     return {
       ok: r.ok,
       failures: r.ok ? 0 : 1,
       firstError: r.error,
+      willRetry,
       perPrinter: [{ profileId: fallback.id, ok: r.ok, error: r.error }],
     };
   }
@@ -895,6 +943,7 @@ export async function dispatchTicket(
     if (!byPrinter.has(key)) byPrinter.set(key, []);
     byPrinter.get(key)!.push(bucket);
   }
+  let allWillRetry = true;
   const perPrinter = (
     await Promise.all(
       Array.from(byPrinter.values()).map(async (list) => {
@@ -906,11 +955,14 @@ export async function dispatchTicket(
             retries,
           });
           markPrinterResult(prof.id, r.ok, r.error);
-          if (!r.ok) {
-            // Persist THIS bucket only — a routed order whose food slip
-            // went through but whose drinks slip didn't should only retry
-            // the drinks slip.
-            await maybePersistRetry(bucket.payload, prof.id, r.error);
+          if (
+            !r.ok &&
+            // Keep THIS bucket only — a routed order whose food slip went
+            // through but whose drinks slip didn't should only retry the
+            // drinks slip.
+            !(await keepFailedSlip(bucket.payload, prof.id, r.error))
+          ) {
+            allWillRetry = false;
           }
           out.push({ profileId: prof.id, ok: r.ok, error: r.error });
         }
@@ -920,7 +972,13 @@ export async function dispatchTicket(
   ).flat();
   const failures = perPrinter.filter((p) => !p.ok).length;
   const firstError = perPrinter.find((p) => !p.ok)?.error;
-  return { ok: failures === 0, failures, firstError, perPrinter };
+  return {
+    ok: failures === 0,
+    failures,
+    firstError,
+    willRetry: failures > 0 && allWillRetry,
+    perPrinter,
+  };
 }
 
 // -------- test prints ------------------------------------------------------

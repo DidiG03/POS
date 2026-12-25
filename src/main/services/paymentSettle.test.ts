@@ -59,13 +59,21 @@ describe('paymentSettle', () => {
   });
 
   it('tells the waiter the sale stuck even when the printer is down', () => {
-    expect(paymentPrintAccepted(false)).toEqual({
+    expect(paymentPrintAccepted({ ok: false, willRetry: true })).toEqual({
       ok: true,
       printed: false,
       queued: true,
       tableClosed: true,
     });
-    expect(paymentPrintAccepted(true).queued).toBe(false);
+    expect(paymentPrintAccepted({ ok: true }).queued).toBe(false);
+  });
+
+  it('does not promise a receipt that nothing will print', () => {
+    // Out of paper: not in the retry queue, so the till must not say it
+    // prints when the printer is back.
+    expect(paymentPrintAccepted({ ok: false, willRetry: false })).toMatchObject(
+      { ok: true, printed: false, queued: false },
+    );
   });
 
   it('runs the payment body under the per-table lock', async () => {
@@ -93,7 +101,7 @@ describe('paymentSettle', () => {
   it('closes a still-open table when a payment retry hits the PrintJob', async () => {
     isTableOpen.mockResolvedValue(true);
     const r = await closeTableAfterIdempotentPayment('Sallon', 'T1', 'PAYMENT');
-    expect(r).toEqual(paymentPrintAccepted(true));
+    expect(r).toEqual(paymentPrintAccepted({ ok: true }));
     expect(applyTableOpenState).toHaveBeenCalledWith('Sallon', 'T1', false);
   });
 

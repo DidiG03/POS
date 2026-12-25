@@ -10,10 +10,15 @@
 import fs from 'node:fs';
 
 export type TillHealthKind = 'disk' | 'backup' | 'clock' | 'fiscal' | 'version';
-export interface TillHealthWarning {
+export interface TillHealthText {
+  /** English; the overview shows `messageKey` in its own language. */
+  message: string;
+  messageKey?: string;
+  messageParams?: Record<string, string | number>;
+}
+export interface TillHealthWarning extends TillHealthText {
   kind: TillHealthKind;
   level: 'warn' | 'danger';
-  message: string;
 }
 
 export const DISK_WARN_BYTES = 2 * 1024 ** 3;
@@ -44,7 +49,7 @@ export function tillHealthWarnings(input: {
   /** This till's version. */
   tillVersion?: string;
   /** From `autoBackup.autoBackupWarning`, when automatic backups are on. */
-  autoBackupProblem?: string | null;
+  autoBackupProblem?: TillHealthText | null;
 }): TillHealthWarning[] {
   const out: TillHealthWarning[] = [];
   if (input.freeBytes != null && input.freeBytes < DISK_WARN_BYTES) {
@@ -55,6 +60,8 @@ export function tillHealthWarnings(input: {
       message: `The till's disk has ${gb(input.freeBytes)} free.${
         danger ? ' Sales may soon fail to save.' : ''
       } Free up space on that computer.`,
+      messageKey: danger ? 'tillHealth.diskFull' : 'tillHealth.diskLow',
+      messageParams: { free: gb(input.freeBytes) },
     });
   }
   const saved = input.savedElsewhereAt
@@ -67,6 +74,8 @@ export function tillHealthWarnings(input: {
         kind: 'backup',
         level: 'warn',
         message: `No backup has been saved off the till for ${days} days. On the till, use File → Save Backup To… with a USB stick or a synced folder.`,
+        messageKey: 'tillHealth.backupOld',
+        messageParams: { count: days },
       });
     }
   } else {
@@ -78,6 +87,7 @@ export function tillHealthWarnings(input: {
         level: 'warn',
         message:
           'No backup has ever been saved off the till. If its disk fails, every sale is lost. On the till, use File → Save Backup To… with a USB stick or a synced folder.',
+        messageKey: 'tillHealth.backupNever',
       });
     }
   }
@@ -92,18 +102,20 @@ export function tillHealthWarnings(input: {
       message: `The till's clock is ${minutes} minutes ${
         input.clockOffsetMs > 0 ? 'fast' : 'slow'
       }. Receipts and reports use it: set the time on that computer.`,
+      messageKey:
+        input.clockOffsetMs > 0
+          ? 'tillHealth.clockFast'
+          : 'tillHealth.clockSlow',
+      messageParams: { count: minutes },
     });
   }
   if (input.autoBackupProblem) {
-    out.push({
-      kind: 'backup',
-      level: 'danger',
-      message: input.autoBackupProblem,
-    });
+    out.push({ kind: 'backup', level: 'danger', ...input.autoBackupProblem });
   }
   const older = input.olderClients || [];
   const olderDevices = older.reduce((a, o) => a + o.devices, 0);
   if (olderDevices > 0) {
+    const versions = older.map((o) => `${o.version} (${o.devices})`).join(', ');
     out.push({
       kind: 'version',
       level: 'warn',
@@ -111,7 +123,9 @@ export function tillHealthWarnings(input: {
         olderDevices === 1 ? 'phone or tablet uses' : 'phones or tablets use'
       } an app older than this till${
         input.tillVersion ? ` (${input.tillVersion})` : ''
-      }: ${older.map((o) => `${o.version} (${o.devices})`).join(', ')}. Update them: some features, such as reprinting receipts, need the same version.`,
+      }: ${versions}. Update them: some features, such as reprinting receipts, need the same version.`,
+      messageKey: 'tillHealth.olderApps',
+      messageParams: { count: olderDevices, versions },
     });
   }
   const reviews = Number(input.fiscalReviews || 0);
@@ -124,6 +138,8 @@ export function tillHealthWarnings(input: {
       } no tax invoice yet: the tax service refused or did not confirm ${
         reviews === 1 ? 'it' : 'them'
       }. Open Settings › Fiskalizimi › Reviews to see why and send again.`,
+      messageKey: 'tillHealth.fiscalReviews',
+      messageParams: { count: reviews },
     });
   }
   return out;

@@ -18,7 +18,6 @@ export const FISCAL_BREAKER_PROBE_MS = 30_000;
 
 type State = { timeouts: number; open: boolean; lastProbeAt: number };
 const state: State = { timeouts: 0, open: false, lastProbeAt: 0 };
-const listeners = new Set<(open: boolean) => void>();
 
 /** A request to easyPos timed out (we stopped waiting). */
 export function recordFiscalTimeout(now = Date.now()): void {
@@ -29,7 +28,6 @@ export function recordFiscalTimeout(now = Date.now()): void {
     console.warn(
       `[fiscal] easyPos timed out ${state.timeouts} times in a row: new sales are queued without waiting until it answers again.`,
     );
-    for (const l of listeners) l(true);
   }
 }
 
@@ -40,18 +38,12 @@ export function recordFiscalAnswer(): void {
   state.open = false;
   if (wasOpen) {
     console.warn('[fiscal] easyPos answers again: sales are sent at once.');
-    for (const l of listeners) l(false);
   }
 }
 
 /** Payments should not wait on easyPos right now. */
 export function fiscalBreakerOpen(): boolean {
   return state.open;
-}
-
-export function onFiscalBreakerChange(fn: (open: boolean) => void): () => void {
-  listeners.add(fn);
-  return () => listeners.delete(fn);
 }
 
 /**
@@ -79,5 +71,4 @@ export function __resetFiscalBreakerForTests(): void {
   state.timeouts = 0;
   state.open = false;
   state.lastProbeAt = 0;
-  listeners.clear();
 }

@@ -161,54 +161,90 @@ export async function checkForUpdatesFromMenu(): Promise<void> {
 }
 
 /**
+ * The File menu's backup actions. Set by the till (`index.ts`): the menu is
+ * shared with the Admin app, which has no ledger. Importing the backup code
+ * here pulled the till's database into the Admin build, and the build failed.
+ */
+type BackupActions = {
+  saveTo: (
+    folder: string,
+  ) => Promise<{ ok: boolean; file?: string; error?: string }>;
+  bringIn: (
+    file: string,
+  ) => Promise<{ ok: boolean; name?: string; error?: string }>;
+};
+
+let backupActions: BackupActions | null = null;
+
+export function setMenuBackupActions(actions: BackupActions | null): void {
+  backupActions = actions;
+}
+
+async function pickPath(
+  options: Electron.OpenDialogOptions,
+): Promise<string | null> {
+  const parent = parentWindow();
+  const pick = await (parent
+    ? dialog.showOpenDialog(parent, options)
+    : dialog.showOpenDialog(options));
+  return pick.canceled ? null : (pick.filePaths[0] ?? null);
+}
+
+/**
  * File → Save Backup To…: a checked copy of the ledger on a USB stick or
  * a synced folder (`saveBackupTo`). Started by a person, on the till.
  */
-type BackupSaver = (
-  folder: string,
-) => Promise<{ ok: boolean; file?: string; error?: string }>;
-
-/**
- * Set by the till (`index.ts`). The menu is shared with the Admin app,
- * which has no ledger: importing the backup code here pulled the till's
- * database into the Admin build, and the build failed.
- */
-let backupSaver: BackupSaver | null = null;
-
-export function setMenuBackupSaver(fn: BackupSaver | null): void {
-  backupSaver = fn;
+export async function saveBackupFromMenu(): Promise<void> {
+  if (!backupActions) return;
+  const folder = await pickPath({
+    title: 'Save a backup to…',
+    buttonLabel: 'Save backup here',
+    properties: ['openDirectory', 'createDirectory'],
+  });
+  if (!folder) return;
+  const r = await backupActions.saveTo(folder);
+  await showBox(
+    r.ok
+      ? {
+          type: 'info',
+          message: 'Backup saved',
+          detail: `Saved and checked:\n${r.file}\n\nKeep it somewhere other than this computer. If disk protection is on, restoring it on another computer takes this till's recovery key and the file OneTap-backup-key-….json saved beside it.`,
+        }
+      : {
+          type: 'error',
+          message: 'The backup was not saved',
+          detail: String(r.error || 'Unknown error'),
+        },
+  );
 }
 
-export async function saveBackupFromMenu(): Promise<void> {
-  const save = backupSaver;
-  if (!save) return;
-  const win = BrowserWindow.getFocusedWindow() ?? undefined;
-  const pick = await (win
-    ? dialog.showOpenDialog(win, {
-        title: 'Save a backup to…',
-        buttonLabel: 'Save backup here',
-        properties: ['openDirectory', 'createDirectory'],
-      })
-    : dialog.showOpenDialog({
-        title: 'Save a backup to…',
-        buttonLabel: 'Save backup here',
-        properties: ['openDirectory', 'createDirectory'],
-      }));
-  if (pick.canceled || !pick.filePaths[0]) return;
-  const r = await save(pick.filePaths[0]);
-  const box = r.ok
-    ? {
-        type: 'info' as const,
-        message: 'Backup saved',
-        detail: `Saved and checked:\n${r.file}\n\nKeep it somewhere other than this computer. If disk protection is on, the file needs this till's recovery key to be restored.`,
-      }
-    : {
-        type: 'error' as const,
-        message: 'The backup was not saved',
-        detail: String(r.error || 'Unknown error'),
-      };
-  if (win) await dialog.showMessageBox(win, box);
-  else await dialog.showMessageBox(box);
+/**
+ * File → Add Backup From…: the way back, for a new computer. Restoring it
+ * is a step of its own, for an admin (OneTap Admin → Settings → Backups).
+ */
+export async function addBackupFromMenu(): Promise<void> {
+  if (!backupActions) return;
+  const file = await pickPath({
+    title: 'Add a backup from…',
+    buttonLabel: 'Add backup',
+    properties: ['openFile'],
+    filters: [{ name: 'OneTap backup', extensions: ['db'] }],
+  });
+  if (!file) return;
+  const r = await backupActions.bringIn(file);
+  await showBox(
+    r.ok
+      ? {
+          type: 'info',
+          message: 'Backup added',
+          detail: `${r.name} is now in this till's list of backups. Nothing has been restored yet.\n\nTo restore it, open OneTap Admin on this computer, then Settings → Backups.`,
+        }
+      : {
+          type: 'error',
+          message: 'The backup could not be added',
+          detail: String(r.error || 'Unknown error'),
+        },
+  );
 }
 
 export async function showTillAddressFromMenu(): Promise<void> {
@@ -263,12 +299,12 @@ function refreshAppMenu(): void {
     onOpenLogs: () => {
       void openAppLogFolder();
     },
-    onSaveBackup:
-      isAdminShell() || !backupSaver
-        ? undefined
-        : () => {
-            void saveBackupFromMenu();
-          },
+    ...(isAdminShell() || !backupActions
+      ? {}
+      : {
+          onSaveBackup: () => void saveBackupFromMenu(),
+          onAddBackup: () => void addBackupFromMenu(),
+        }),
   });
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }

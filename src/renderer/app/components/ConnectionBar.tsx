@@ -18,11 +18,12 @@ import {
   type WaitingItem,
 } from '../../utils/offlineQueue';
 import { ALL_SENT_SHOW_MS, connectionBar } from '../../utils/lineSendState';
+import { formatTimeShort } from '@shared/dateText';
 
 const TONE = {
-  offline: 'border-amber-500/25 bg-amber-500/12 text-amber-100',
-  sending: 'border-sky-500/25 bg-sky-500/12 text-sky-100',
-  allSent: 'border-emerald-500/25 bg-emerald-500/15 text-emerald-100',
+  offline: 'border-warning-line bg-warning-soft text-warning-on',
+  sending: 'border-info-line bg-info-soft text-info-on',
+  allSent: 'border-success-line bg-success-soft text-success-on',
 } as const;
 
 export const ConnectionBar = memo(function ConnectionBar({
@@ -97,7 +98,7 @@ export const ConnectionBar = memo(function ConnectionBar({
         aria-live="polite"
         data-testid="connection-bar"
         data-kind={bar.kind}
-        className={`flex items-center justify-center gap-2 border-b px-4 py-1.5 text-[12px] font-medium ${TONE[bar.kind]}`}
+        className={`flex items-center justify-center gap-2 border-b px-4 py-1.5 text-xs font-medium ${TONE[bar.kind]}`}
       >
         <span aria-hidden>
           {bar.kind === 'offline' ? '⚠' : bar.kind === 'sending' ? '↻' : '✓'}
@@ -118,7 +119,7 @@ export const ConnectionBar = memo(function ConnectionBar({
         onClose={() => setOpen(false)}
         title={t('connection.waitingTitle', { count: items.length })}
       >
-        <p className="mb-2 text-[13px] text-[color:var(--pos-fg-muted)]">
+        <p className="mb-2 text-ui text-[color:var(--pos-fg-muted)]">
           {t('connection.waitingHelp')}
         </p>
         <ul
@@ -128,19 +129,19 @@ export const ConnectionBar = memo(function ConnectionBar({
           {items.map((it) => (
             <li
               key={it.id}
-              className="rounded-lg border border-white/10 px-3 py-2 text-[13px]"
+              className="rounded-lg border border-white/10 px-3 py-2 text-ui"
             >
               <div className="font-semibold">
                 {[it.area, it.table].filter(Boolean).join(' · ') ||
                   t('connection.noTable')}{' '}
                 <span className="font-normal text-[color:var(--pos-fg-muted)]">
                   · {t(`connection.op.${it.op}`, { defaultValue: it.op })} ·{' '}
-                  {new Date(it.createdAt).toLocaleTimeString()}
+                  {formatTimeShort(it.createdAt)}
                 </span>
               </div>
               {it.lines.length ? <div>{it.lines.join(', ')}</div> : null}
               {it.attempts > 0 ? (
-                <div className="text-[12px] text-[color:var(--pos-fg-muted)]">
+                <div className="text-xs text-[color:var(--pos-fg-muted)]">
                   {t('connection.attempts', { count: it.attempts })}
                 </div>
               ) : null}

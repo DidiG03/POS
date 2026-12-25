@@ -29,11 +29,11 @@ import {
 import {
   RemoteViewError,
   connectRemoteLive,
-  formatShortDateTime,
   fetchRemoteSnapshot,
   forgetPairing,
   readPairings,
 } from '../../utils/remoteViewClient';
+import { formatDateTimeShort, formatTimeShort } from '@shared/dateText';
 
 type Conn = 'connecting' | 'live' | 'offline';
 
@@ -44,13 +44,6 @@ function useNow(ms: number): number {
     return () => clearInterval(id);
   }, [ms]);
   return now;
-}
-
-function timeOnly(iso: string | null): string {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
 export default function RemoteViewPage() {
@@ -146,7 +139,7 @@ export default function RemoteViewPage() {
           tone: 'danger',
           text: status.lastSeenAt
             ? t('remoteView.tillOfflineSince', {
-                time: formatShortDateTime(new Date(status.lastSeenAt)),
+                time: formatDateTimeShort(status.lastSeenAt),
               })
             : t('remoteView.tillNeverSeen'),
         };
@@ -285,7 +278,7 @@ export default function RemoteViewPage() {
                               : null,
                             tb.openedAt
                               ? t('remoteView.since', {
-                                  time: timeOnly(tb.openedAt),
+                                  time: formatTimeShort(tb.openedAt),
                                 })
                               : null,
                           ]
@@ -331,7 +324,7 @@ export default function RemoteViewPage() {
                         </div>
                         <div className="text-xs text-gray-500">
                           {[
-                            timeOnly(a.at),
+                            formatTimeShort(a.at),
                             a.actor,
                             a.approver
                               ? t('remoteView.approvedBy', {
@@ -362,7 +355,9 @@ export default function RemoteViewPage() {
                       >
                         <span className="text-gray-100">{s.name}</span>
                         <span className="text-xs text-gray-500">
-                          {t('remoteView.since', { time: timeOnly(s.since) })}
+                          {t('remoteView.since', {
+                            time: formatTimeShort(s.since),
+                          })}
                         </span>
                       </li>
                     ))}
@@ -401,7 +396,7 @@ export default function RemoteViewPage() {
           </div>
           <div className="text-center text-2xs text-gray-500">
             {t('remoteView.footer', {
-              time: formatShortDateTime(new Date(snapshot.generatedAt)),
+              time: formatDateTimeShort(snapshot.generatedAt),
               version: snapshot.tillVersion,
             })}
           </div>

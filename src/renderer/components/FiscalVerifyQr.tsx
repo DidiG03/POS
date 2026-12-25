@@ -38,7 +38,7 @@ export function FiscalVerifyQr({
         <rect width={path.size} height={path.size} fill="#fff" />
         <path fill="#000" d={path.d} />
       </svg>
-      <p className="text-center text-[11px] leading-snug text-gray-700">
+      <p className="text-center text-2xs leading-snug text-gray-700">
         {caption}
       </p>
       <Button size="sm" block onClick={() => void openOfficial()}>

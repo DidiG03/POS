@@ -1,4 +1,5 @@
 import type { ReservationStatus } from '@shared/ipc';
+import { formatTimeShort } from '@shared/dateText';
 
 /** Earliest moment SEATED / COMPLETED / NO_SHOW may be applied. CANCELLED stays available anytime. */
 export const RESERVATION_QUICK_STATUS_LEAD_MS = 15 * 60 * 1000;
@@ -23,6 +24,5 @@ export function isReservationQuickStatusTooEarly(
 export function reservationQuickStatusUnlockHint(startsAtIso: string): string {
   const startMs = new Date(startsAtIso).getTime();
   if (!Number.isFinite(startMs)) return '';
-  const unlock = new Date(startMs - RESERVATION_QUICK_STATUS_LEAD_MS);
-  return unlock.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return formatTimeShort(startMs - RESERVATION_QUICK_STATUS_LEAD_MS);
 }

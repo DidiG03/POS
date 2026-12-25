@@ -21,6 +21,7 @@ import {
   type BalanceOutcome,
 } from './balance';
 import { isFiscalEnabled } from './index';
+import { formatTimeShort } from '@shared/dateText';
 
 export type CashDeclaration = 'opening' | 'deposit' | 'withdraw';
 
@@ -172,10 +173,8 @@ async function declareCashUnrecorded(
         declared?.state === 'COMPLETE' &&
         Math.abs(Number(declared.amount) - amount) >= 0.005
       ) {
-        const at = new Date(declared.updatedAt || declared.createdAt);
-        const when = Number.isFinite(at.getTime())
-          ? ` at ${at.toLocaleTimeString()}`
-          : '';
+        const at = formatTimeShort(declared.updatedAt || declared.createdAt);
+        const when = at ? ` at ${at}` : '';
         const diff = amount - Number(declared.amount);
         return {
           ok: false,

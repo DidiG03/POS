@@ -41,14 +41,16 @@ export function withCurrency(amountText: string, posCurrency: unknown): string {
 }
 
 /**
- * The one money format for screens: two decimals and the currency, always
- * ("€18.00", "1,200.00 L"). Screens used to trim cents on whole amounts in
- * some places and not others ("18" next to "31.50", "€18" next to "€14.25").
+ * The one money format for screens. Lek amounts are whole ("1,200 L");
+ * euros keep cents ("€18.00"). A lek amount that is not a whole number
+ * still shows cents, so a discount cannot round away from the bill.
  */
 export function formatMoney(amount: unknown, posCurrency: unknown): string {
   const n = Number(amount);
   return withCurrency(
-    formatMoneyPlain(Number.isFinite(n) ? n : 0, ',', { cents: true }),
+    formatMoneyPlain(Number.isFinite(n) ? n : 0, ',', {
+      cents: !isLekCurrency(posCurrency),
+    }),
     posCurrency,
   );
 }

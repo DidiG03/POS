@@ -179,10 +179,12 @@ describe('splitSharesText', () => {
 });
 
 describe('formatMoney (QA round 3)', () => {
-  it('always shows two decimals and the currency', () => {
+  it('shows whole lek without cents and keeps euro decimals', () => {
     expect(formatMoney(18, 'EUR')).toBe('€18.00');
     expect(formatMoney(0, 'EUR')).toBe('€0.00');
     expect(formatMoney(31.5, 'EUR')).toBe('€31.50');
-    expect(formatMoney(1200, 'ALL')).toBe('1,200.00 L');
+    expect(formatMoney(1200, 'ALL')).toBe('1,200 L');
+    expect(formatMoney(1200.5, 'ALL')).toBe('1,200.50 L');
+    expect(formatMoney(500, 'LEK')).toBe('500 L');
   });
 });

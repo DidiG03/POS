@@ -15,8 +15,10 @@ export type SpreadsheetSheet = { name: string; rows: unknown[][] };
 
 export type SpreadsheetKind = 'xlsx' | 'xls' | 'text';
 
-export const LEGACY_XLS_MESSAGE =
-  'Old Excel files (.xls) cannot be read. Open the file in Excel, choose Save As, pick Excel Workbook (.xlsx) and import that file.';
+/** An Excel 97-2003 file, which the libraries here do not read. */
+export class OldExcelFileError extends Error {
+  override name = 'OldExcelFileError';
+}
 
 /** What the first bytes say the file is, whatever its name. */
 export function sniffSpreadsheetKind(data: ArrayBuffer): SpreadsheetKind {
@@ -62,7 +64,7 @@ export async function readSpreadsheet(
   data: ArrayBuffer,
 ): Promise<SpreadsheetSheet[]> {
   const kind = sniffSpreadsheetKind(data);
-  if (kind === 'xls') throw new Error(LEGACY_XLS_MESSAGE);
+  if (kind === 'xls') throw new OldExcelFileError('old .xls file');
   if (kind === 'xlsx') {
     const { default: readXlsxFile } = await import('read-excel-file/universal');
     const sheets = await readXlsxFile(data);

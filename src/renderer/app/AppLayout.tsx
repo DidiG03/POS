@@ -6,7 +6,9 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
+  type CSSProperties,
   type ReactNode,
 } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -15,6 +17,7 @@ import { useSessionStore } from '../stores/session';
 import { useLicenseCapabilities } from '../stores/licenseCapabilities';
 import { useTableStatus } from '@renderer/stores/tableStatus';
 import { BrandMark } from '../components/BrandMark';
+import { staffAvatarHue, staffInitials } from '../utils/staffAvatar';
 import { DocumentMeta } from '../components/DocumentMeta';
 import { isClockOnlyRole, canSeeReportsOnMobile } from '@shared/utils/roles';
 import { isClockCaptureEnabled } from '@shared/clockCapture';
@@ -22,6 +25,7 @@ import { clockCaptureFromChange } from '@shared/settingsChange';
 import { useKdsOrdersAccess } from './useKdsOrdersAccess';
 import { isSaleNavActive } from './saleNavActive';
 import { toast } from '../stores/toasts';
+import { confirm } from '../components/ui/confirm';
 import { reportAppError } from '../utils/reportAppError';
 import {
   getFailedSyncItems,
@@ -56,6 +60,7 @@ import {
   IconReports,
   IconTables,
 } from '../components/icons';
+import { formatTimeShort } from '@shared/dateText';
 
 const UpdateNotification = lazy(() =>
   import('../components/UpdateNotification').then((m) => ({
@@ -81,9 +86,9 @@ const NotificationsInbox = lazy(() =>
 export default function AppLayout() {
   const { t } = useTranslation();
   const { user, setUser } = useSessionStore();
-  // On the till, hold the name in the header for 5 s to switch fiskalizimi
-  // on or off for that person, with an admin's PIN (`WaiterFiscalDialog`,
-  // `waiterFiscal.ts`). Phones do not have it (QA v0.2.104, #4).
+  // Hold the name in the header for 5 s to switch fiskalizimi on or off for
+  // that person, with an admin's PIN (`WaiterFiscalDialog`,
+  // `waiterFiscal.ts`). On the till and, through the till, on phones.
   const [fiscalDialogOpen, setFiscalDialogOpen] = useState(false);
   const canSwitchFiscal = Boolean((window as any).api?.auth?.manageUserFiscal);
   const nameHold = useLongPress(
@@ -667,13 +672,13 @@ export default function AppLayout() {
           </>
         }
       >
-        <div className="text-[13px] leading-relaxed text-[color:var(--pos-fg)]">
+        <div className="text-ui leading-relaxed text-[color:var(--pos-fg)]">
           {t('layout.billingPausedBody')}
         </div>
         {billingCheckedAt > 0 && (
-          <div className="mt-3 text-[12px] text-[color:var(--pos-fg-muted)]">
+          <div className="mt-3 text-xs text-[color:var(--pos-fg-muted)]">
             {t('common.lastChecked', {
-              time: new Date(billingCheckedAt).toLocaleTimeString(),
+              time: formatTimeShort(billingCheckedAt),
             })}
           </div>
         )}
@@ -694,7 +699,7 @@ export default function AppLayout() {
 
       <header
         // Safe-area-top (notch / status-bar) is applied in `.pos-header`.
-        className="pos-header safe-x flex min-w-0 shrink-0 flex-wrap items-center gap-x-3 gap-y-1"
+        className="pos-header safe-x flex min-w-0 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 sm:border-b sm:border-[var(--pos-border)]"
       >
         <div className="flex min-w-0 flex-1 items-center gap-3">
           <BrandMark size="sm" compact subtitle="" className="hidden sm:flex" />
@@ -713,7 +718,7 @@ export default function AppLayout() {
               {hasOpen && captureClock ? (
                 <button
                   type="button"
-                  className="relative min-w-0 truncate rounded-[var(--pos-btn-radius)] px-1.5 py-1 text-[13px] font-medium text-[color:var(--pos-fg)] transition-colors hover:bg-[var(--pos-hover)]"
+                  className="relative min-w-0 truncate rounded-[var(--pos-btn-radius)] px-1.5 py-1 text-ui font-medium text-[color:var(--pos-fg)] transition-colors hover:bg-[var(--pos-hover)]"
                   title={t('layout.clockOut')}
                   aria-label={t('layout.clockOut')}
                   {...nameHold.handlers}
@@ -745,7 +750,7 @@ export default function AppLayout() {
                 </button>
               ) : (
                 <div
-                  className="relative min-w-0 truncate px-1.5 text-[13px] font-medium text-[color:var(--pos-fg-muted)]"
+                  className="relative min-w-0 truncate px-1.5 text-ui font-medium text-[color:var(--pos-fg-muted)]"
                   {...nameHold.handlers}
                   onClick={nameHold.consumeClick}
                 >
@@ -760,10 +765,10 @@ export default function AppLayout() {
         {/* Center nav — phones use the bottom tab bar instead so the header
             stays compact and Reports / Orders stay reachable. */}
         <nav
-          className="hidden min-w-0 max-w-full items-center overflow-x-auto sm:flex"
+          className="hidden min-w-0 max-w-full items-stretch self-stretch overflow-x-auto sm:-my-3 sm:flex"
           aria-label={t('layout.primaryNav')}
         >
-          <div className="pos-segmented">
+          <div className="pos-topnav">
             {navItems.map((item) => (
               <NavLink
                 key={item.to}
@@ -798,10 +803,10 @@ export default function AppLayout() {
               className={cn(
                 'mr-1 inline-block size-2 rounded-full sm:hidden',
                 !linkOk
-                  ? 'bg-rose-400'
+                  ? 'bg-danger'
                   : queued > 0
-                    ? 'bg-amber-400'
-                    : 'bg-emerald-400',
+                    ? 'bg-warning'
+                    : 'bg-success',
               )}
               aria-label={
                 !syncOk
@@ -835,7 +840,7 @@ export default function AppLayout() {
               <IconBell />
               {unreadCount > 0 && (
                 <span
-                  className={`absolute right-1.5 top-1.5 flex min-w-[14px] items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-bold leading-[14px] text-white tabular ${unreadStale ? 'opacity-60' : ''}`}
+                  className={`absolute right-1.5 top-1.5 flex min-w-[14px] items-center justify-center rounded-full bg-danger-strong px-1 text-2xs font-bold leading-[14px] text-danger-on tabular ${unreadStale ? 'opacity-60' : ''}`}
                   title={
                     unreadStale ? t('common.notificationsStale') : undefined
                   }
@@ -852,12 +857,12 @@ export default function AppLayout() {
                 aria-label={t('common.notifications')}
               >
                 <div className="flex items-center justify-between gap-3 border-b border-[var(--pos-border)] px-3 py-2.5">
-                  <div className="text-[13px] font-semibold text-[color:var(--pos-fg)]">
+                  <div className="text-ui font-semibold text-[color:var(--pos-fg)]">
                     {t('common.notifications')}
                   </div>
                   {user && unreadCount > 0 && (
                     <button
-                      className="rounded px-1 text-[12px] font-medium text-[color:var(--pos-fg-muted)] hover:text-[color:var(--pos-fg)]"
+                      className="rounded px-1 text-xs font-medium text-[color:var(--pos-fg-muted)] hover:text-[color:var(--pos-fg)]"
                       style={{ minHeight: 0 }}
                       onClick={async () => {
                         await window.api.notifications
@@ -903,28 +908,25 @@ export default function AppLayout() {
           </div>
 
           {user && (
-            <button
-              className="pos-ticket-iconbtn pos-ticket-iconbtn--bare hover:!text-rose-400"
-              onClick={async () => {
+            // Who is signed in, as a round avatar; logout sits in its menu
+            // rather than as a bare icon one slip of a thumb from the bell.
+            <AccountMenu
+              name={String(user.displayName || '')}
+              onLogout={async () => {
                 // Orders this waiter queued offline cannot be sent by the
                 // next person who signs in here, so say so before leaving.
                 const unsent = await getQueuedCountForOwner(Number(user.id));
                 if (
                   unsent > 0 &&
-                  !window.confirm(
-                    t('layout.unsentOrdersLogout', { count: unsent }),
-                  )
+                  !(await confirm({
+                    title: t('layout.unsentOrdersLogout', { count: unsent }),
+                  }))
                 ) {
                   return;
                 }
                 forceLogout(t('common.loggedOut'));
               }}
-              type="button"
-              title={t('common.logout')}
-              aria-label={t('common.logout')}
-            >
-              <IconLogout />
-            </button>
+            />
           )}
         </div>
       </header>
@@ -934,10 +936,10 @@ export default function AppLayout() {
         tabIndex={-1}
         className={cn(
           'flex min-h-0 flex-1 flex-col overflow-hidden outline-none',
-          !flushTablesFloor && 'safe-x py-3 sm:py-5',
+          !flushTablesFloor && 'safe-x py-4 sm:py-5',
           !flushTablesFloor &&
             (showMobileTabBar
-              ? 'pb-3 sm:pb-[max(1rem,var(--safe-bottom))]'
+              ? 'pb-4 sm:pb-[max(1rem,var(--safe-bottom))]'
               : 'safe-pb'),
         )}
       >
@@ -955,6 +957,14 @@ export default function AppLayout() {
             <NavLink
               key={item.to}
               to={item.to}
+              aria-label={
+                item.badge > 0
+                  ? t('layout.navWithUnread', {
+                      label: item.label,
+                      count: item.badge,
+                    })
+                  : item.label
+              }
               className={() =>
                 cn(
                   'pos-mobile-tab',
@@ -968,7 +978,8 @@ export default function AppLayout() {
                 <item.Icon className="pos-icon size-5" />
                 {item.badge > 0 ? (
                   <span
-                    className={`absolute -right-2.5 -top-1 flex min-w-[14px] items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-bold leading-[14px] text-white tabular ${item.badgeStale ? 'opacity-60' : ''}`}
+                    aria-hidden
+                    className={`absolute -right-2.5 -top-1 flex min-w-[14px] items-center justify-center rounded-full bg-danger-strong px-1 text-2xs font-bold leading-[14px] text-danger-on tabular ${item.badgeStale ? 'opacity-60' : ''}`}
                     title={
                       item.badgeStale
                         ? t('common.notificationsStale')
@@ -1036,6 +1047,80 @@ export default function AppLayout() {
         <PrinterNotification />
         {showFailedSync ? <FailedSyncPanel /> : null}
       </Suspense>
+    </div>
+  );
+}
+
+function AccountMenu({
+  name,
+  onLogout,
+}: {
+  name: string;
+  onLogout: () => void | Promise<void>;
+}) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const boxRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      if (!boxRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('pointerdown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+  const hue = { '--avatar-hue': staffAvatarHue(name) } as CSSProperties;
+  return (
+    <div ref={boxRef} className="relative">
+      <button
+        type="button"
+        className="pos-account-btn"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={`${name} · ${t('common.logout')}`}
+        title={name}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <span
+          className="pos-avatar pos-avatar--staff pos-avatar--sm"
+          style={hue}
+        >
+          {staffInitials(name)}
+        </span>
+      </button>
+      {open ? (
+        <div className="pos-surface-panel pos-account-menu" role="menu">
+          <div className="flex items-center gap-2.5 border-b border-[var(--pos-border)] px-3 py-3">
+            <span className="pos-avatar pos-avatar--staff" style={hue}>
+              {staffInitials(name)}
+            </span>
+            <span className="min-w-0 truncate text-sm font-semibold text-[color:var(--pos-fg)]">
+              {name}
+            </span>
+          </div>
+          <div className="p-1.5">
+            <button
+              type="button"
+              role="menuitem"
+              className="pos-account-item pos-account-item--danger"
+              onClick={() => {
+                setOpen(false);
+                void onLogout();
+              }}
+            >
+              <IconLogout className="size-4" />
+              {t('common.logout')}
+            </button>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

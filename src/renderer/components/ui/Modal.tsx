@@ -1,8 +1,102 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import {
+  useEffect,
+  useId,
+  useRef,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from 'react';
 import { createPortal } from 'react-dom';
+import { useTranslation } from 'react-i18next';
 import { cn } from './cn';
 import { Button } from './Button';
 import { IconClose } from '../icons';
+
+const FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+function focusableIn(root: HTMLElement): HTMLElement[] {
+  return [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
+    (el) => el.tabIndex !== -1 && !el.closest('[aria-hidden="true"]'),
+  );
+}
+
+/** Open dialogs, oldest first. Only the last one gets the keyboard. */
+const openDialogs: symbol[] = [];
+
+/**
+ * Keyboard for an open dialog. With one dialog over another, only the top
+ * one hears Escape and Tab; the ones below stay as they are.
+ */
+export function useDialogKeys(
+  open: boolean,
+  onKey: (e: KeyboardEvent) => void,
+) {
+  const latest = useRef(onKey);
+  useEffect(() => {
+    latest.current = onKey;
+  });
+  useEffect(() => {
+    if (!open) return;
+    const id = Symbol('dialog');
+    openDialogs.push(id);
+    const listener = (e: KeyboardEvent) => {
+      // One key press closes one dialog, even if React has already taken
+      // the top one away by the time the next listener runs.
+      if (e.defaultPrevented) return;
+      if (openDialogs[openDialogs.length - 1] === id) latest.current(e);
+    };
+    window.addEventListener('keydown', listener);
+    return () => {
+      window.removeEventListener('keydown', listener);
+      const at = openDialogs.indexOf(id);
+      if (at >= 0) openDialogs.splice(at, 1);
+    };
+  }, [open]);
+}
+
+export function useDialogFocus(open: boolean) {
+  const ref = useRef<HTMLDivElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    const active = document.activeElement;
+    opener.current = active instanceof HTMLElement ? active : null;
+    const root = ref.current;
+    if (!root) return;
+    const field = root.querySelector<HTMLElement>(
+      'input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled])',
+    );
+    const primary = root.querySelector<HTMLElement>('[data-dialog-primary]');
+    (field || primary || focusableIn(root)[0] || root).focus({
+      preventScroll: true,
+    });
+    return () => {
+      const back = opener.current;
+      if (back && document.contains(back)) back.focus({ preventScroll: true });
+    };
+  }, [open]);
+  return ref;
+}
+
+export function trapDialogTab(e: KeyboardEvent, root: HTMLElement | null) {
+  if (e.key !== 'Tab' || !root) return;
+  const list = focusableIn(root);
+  if (!list.length) {
+    e.preventDefault();
+    root.focus();
+    return;
+  }
+  const first = list[0];
+  const last = list[list.length - 1];
+  const cur = document.activeElement;
+  if (e.shiftKey && (cur === first || !root.contains(cur))) {
+    e.preventDefault();
+    last.focus();
+  } else if (!e.shiftKey && (cur === last || !root.contains(cur))) {
+    e.preventDefault();
+    first.focus();
+  }
+}
 
 const WIDTH = {
   xs: 'max-w-xs',
@@ -55,16 +149,22 @@ export function Modal({
   className,
   children,
 }: ModalProps) {
+  const { t } = useTranslation();
+  const titleId = useId();
+  const dialogRef = useDialogFocus(open);
   const openedAtMs = useRef(0);
   useEffect(() => {
     if (!open) return;
     openedAtMs.current = Date.now();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && dismissable) onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose, dismissable]);
+  }, [open]);
+  useDialogKeys(open, (e) => {
+    if (e.key === 'Escape' && dismissable) {
+      e.preventDefault();
+      onClose();
+      return;
+    }
+    trapDialogTab(e, dialogRef.current);
+  });
 
   if (!open) return null;
 
@@ -86,10 +186,13 @@ export function Modal({
         />
       ) : null}
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
+        aria-labelledby={title ? titleId : undefined}
+        tabIndex={-1}
         className={cn(
-          'pos-dialog relative flex max-h-[92dvh] flex-col',
+          'pos-dialog relative flex max-h-[92dvh] flex-col outline-none',
           WIDTH[size],
           className,
         )}
@@ -97,9 +200,11 @@ export function Modal({
         {title ? (
           <div className="pos-dialog-header">
             <div className="min-w-0">
-              <div className="pos-dialog-title truncate">{title}</div>
+              <div id={titleId} className="pos-dialog-title truncate">
+                {title}
+              </div>
               {description ? (
-                <div className="mt-0.5 text-[12px] text-gray-400">
+                <div className="mt-0.5 text-xs text-gray-400">
                   {description}
                 </div>
               ) : null}
@@ -107,7 +212,7 @@ export function Modal({
             <button
               type="button"
               onClick={onClose}
-              aria-label="Close"
+              aria-label={t('common.close')}
               className="pos-icon-btn -mr-1 shrink-0"
             >
               <IconClose />
@@ -131,12 +236,16 @@ export function Modal({
 }
 
 /** Bottom sheet — the mobile counterpart of Modal. */
+/** How far a sheet is pulled down before letting go closes it. */
+const SWIPE_CLOSE_PX = 90;
+
 export function Sheet({
   open,
   onClose,
   title,
   actions,
   className,
+  bodyClassName,
   children,
 }: {
   open: boolean;
@@ -144,18 +253,62 @@ export function Sheet({
   title?: ReactNode;
   actions?: ReactNode;
   className?: string;
+  /** Extra classes for the scrolling body (height, padding). */
+  bodyClassName?: string;
   children?: ReactNode;
 }) {
+  const { t } = useTranslation();
+  const titleId = useId();
+  const dialogRef = useDialogFocus(open);
   const openedAtMs = useRef(0);
   useEffect(() => {
     if (!open) return;
     openedAtMs.current = Date.now();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  }, [open]);
+  useDialogKeys(open, (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      onClose();
+      return;
+    }
+    trapDialogTab(e, dialogRef.current);
+  });
+
+  // Pull the sheet down by its handle (or header) to close it. The sheet
+  // follows the finger; let go past SWIPE_CLOSE_PX and it closes,
+  // otherwise it springs back.
+  const drag = useRef<{ y: number; id: number } | null>(null);
+  const onGrabDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'mouse') return;
+    if ((e.target as HTMLElement).closest('button, a, input')) return;
+    drag.current = { y: e.clientY, id: e.pointerId };
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Still works without capture.
+    }
+    const el = dialogRef.current;
+    if (el) el.style.transition = 'none';
+  };
+  const onGrabMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const d = drag.current;
+    if (!d || d.id !== e.pointerId) return;
+    const dy = Math.max(0, e.clientY - d.y);
+    const el = dialogRef.current;
+    if (el) el.style.transform = dy ? `translateY(${dy}px)` : '';
+  };
+  const onGrabEnd = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const d = drag.current;
+    if (!d || d.id !== e.pointerId) return;
+    drag.current = null;
+    const dy = Math.max(0, e.clientY - d.y);
+    const el = dialogRef.current;
+    if (el) {
+      el.style.transition = 'transform 160ms ease-out';
+      el.style.transform = '';
+    }
+    if (e.type === 'pointerup' && dy > SWIPE_CLOSE_PX) onClose();
+  };
 
   if (!open) return null;
 
@@ -175,27 +328,45 @@ export function Sheet({
         onClick={closeFromBackdrop}
       />
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
-        className={cn('pos-sheet relative safe-pb', className)}
+        aria-labelledby={title ? titleId : undefined}
+        tabIndex={-1}
+        className={cn('pos-sheet relative safe-pb outline-none', className)}
       >
-        {title ? (
-          <div className="pos-dialog-header">
-            <div className="pos-dialog-title min-w-0 truncate">{title}</div>
-            <div className="flex shrink-0 items-center gap-2">
-              {actions}
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="Close"
-                className="pos-icon-btn -mr-1"
-              >
-                <IconClose />
-              </button>
+        <div
+          className="pos-sheet-grab"
+          onPointerDown={onGrabDown}
+          onPointerMove={onGrabMove}
+          onPointerUp={onGrabEnd}
+          onPointerCancel={onGrabEnd}
+        >
+          <span className="pos-sheet-handle" aria-hidden />
+          {title ? (
+            <div className="pos-dialog-header">
+              <div id={titleId} className="pos-dialog-title min-w-0 truncate">
+                {title}
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                {actions}
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label={t('common.close')}
+                  className="pos-icon-btn -mr-1"
+                >
+                  <IconClose />
+                </button>
+              </div>
             </div>
-          </div>
-        ) : null}
-        <div className="max-h-[70vh] overflow-auto px-4 py-4">{children}</div>
+          ) : null}
+        </div>
+        <div
+          className={cn('max-h-[70vh] overflow-auto px-4 py-4', bodyClassName)}
+        >
+          {children}
+        </div>
       </div>
     </div>,
     document.body,
@@ -208,7 +379,7 @@ export function ConfirmDialog({
   title,
   body,
   confirmLabel,
-  cancelLabel = 'Cancel',
+  cancelLabel,
   destructive,
   busy,
   onConfirm,
@@ -224,6 +395,7 @@ export function ConfirmDialog({
   onConfirm: () => void;
   onCancel: () => void;
 }) {
+  const { t } = useTranslation();
   return (
     <Modal
       open={open}
@@ -240,11 +412,12 @@ export function ConfirmDialog({
             disabled={busy}
             className="min-w-0"
           >
-            {cancelLabel}
+            {cancelLabel ?? t('common.cancel')}
           </Button>
           <Button
             variant={destructive ? 'danger' : 'primary'}
             size="lg"
+            data-dialog-primary=""
             onClick={onConfirm}
             loading={busy}
             className="min-w-0"
@@ -255,7 +428,7 @@ export function ConfirmDialog({
       }
     >
       {body ? (
-        <div className="text-[13px] leading-relaxed text-gray-300">{body}</div>
+        <div className="text-ui leading-relaxed text-gray-300">{body}</div>
       ) : null}
     </Modal>
   );

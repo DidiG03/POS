@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  closeEventStreams,
   eventStreamsToClose,
   isJsonContentType,
   isWriteMethod,
   MAX_EVENT_STREAMS_PER_DEVICE,
+  MAX_SIGN_IN_STREAMS_PER_ADDRESS,
   parseOptionalIsoDate,
   tokenAllowedInQuery,
 } from './lanRequestGuards';
@@ -83,6 +85,35 @@ describe('eventStreamsToClose', () => {
       ...mk(MAX_EVENT_STREAMS_PER_DEVICE, 7, '10.0.0.6'),
     ];
     expect(eventStreamsToClose(open, 7, '10.0.0.5')).toEqual([]);
+  });
+
+  it('caps the sign-in screens of one address, where nobody is signed in', () => {
+    const signIn = (n: number) => mk(n).map((c) => ({ ...c, userId: null }));
+    const max = MAX_SIGN_IN_STREAMS_PER_ADDRESS;
+    const full = signIn(max);
+    expect(eventStreamsToClose(full, null, '10.0.0.5', max)).toEqual([full[0]]);
+    expect(eventStreamsToClose(full, null, '10.0.0.6', max)).toEqual([]);
+    // A whole shift of phones behind one access point stays connected.
+    expect(eventStreamsToClose(signIn(25), null, '10.0.0.5', max)).toEqual([]);
+  });
+});
+
+describe('closeEventStreams', () => {
+  it('ends the stale streams and keeps the rest', () => {
+    const ended: string[] = [];
+    const stream = (id: string) => ({
+      res: {
+        end: () => {
+          ended.push(id);
+          if (id === 'gone') throw new Error('already closed');
+        },
+      },
+    });
+    const [gone, old, live] = [stream('gone'), stream('old'), stream('live')];
+    const clients = new Set([gone, old, live]);
+    closeEventStreams(clients, [gone, old]);
+    expect(ended).toEqual(['gone', 'old']);
+    expect([...clients]).toEqual([live]);
   });
 });
 

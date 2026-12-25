@@ -12,6 +12,7 @@ import {
   peekLicenseEditionFromKey,
   resolveActiveLicenseEdition,
 } from '@shared/editionCapabilities';
+import { writeFileDurably } from './durableFile';
 import { resolveStoredLicenseRecord } from './licenseEditionPersist';
 import { parseStoredLicenseStatus } from './licenseStatus';
 import { licenseBypassAllowed } from './devSwitches';
@@ -120,26 +121,34 @@ export function licenseFilePath(): string {
 const LICENSE_CACHE_MS = 2_000;
 let licenseCache: { at: number; value: StoredLicense | null } | null = null;
 
+function parseLicenseFile(suffix: '' | '.tmp'): StoredLicense | null {
+  try {
+    const raw = fs.readFileSync(`${licenseFilePath()}${suffix}`, 'utf8');
+    const j = JSON.parse(raw) as StoredLicense;
+    return j?.key ? j : null;
+  } catch {
+    return null;
+  }
+}
+
 export function readStoredLicense(): StoredLicense | null {
   const now = Date.now();
   if (licenseCache && now - licenseCache.at < LICENSE_CACHE_MS) {
     return licenseCache.value;
   }
-  let value: StoredLicense | null = null;
-  try {
-    const raw = fs.readFileSync(licenseFilePath(), 'utf8');
-    const j = JSON.parse(raw) as StoredLicense;
-    value = j?.key ? j : null;
-  } catch {
-    value = null;
-  }
+  // `.tmp`: the complete new copy, when a power cut stopped the swap.
+  const value = parseLicenseFile('') ?? parseLicenseFile('.tmp');
   licenseCache = { at: now, value };
   return value;
 }
 
+/**
+ * Written after every subscription check. Half a file after a power cut
+ * read as "no licence": a paying venue got the subscribe screen.
+ */
 export function writeStoredLicense(next: StoredLicense): void {
   licenseCache = null;
-  fs.writeFileSync(licenseFilePath(), JSON.stringify(next, null, 2), 'utf8');
+  writeFileDurably(licenseFilePath(), JSON.stringify(next, null, 2));
 }
 
 /** @internal tests */

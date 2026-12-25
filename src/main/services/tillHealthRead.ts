@@ -6,6 +6,7 @@ import {
   HEALTH_NOTIFIED_KEY,
   healthWarningsToNotify,
   tillHealthWarnings,
+  type TillHealthText,
   type TillHealthWarning,
 } from './tillHealth';
 import { readBackupSavedElsewhere } from './dbBackups';
@@ -17,7 +18,9 @@ import { coreServices } from './core';
 import { notifyAdminsAndActor } from './adminAlerts';
 import { logIgnored } from './logIgnored';
 
-async function readAutoBackupProblem(nowMs: number): Promise<string | null> {
+async function readAutoBackupProblem(
+  nowMs: number,
+): Promise<TillHealthText | null> {
   const settings: any = await coreServices
     .readSettings()
     .catch(logIgnored('tillHealth:settings', null));

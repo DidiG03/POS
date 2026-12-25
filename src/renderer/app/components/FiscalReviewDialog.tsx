@@ -13,6 +13,8 @@ import { useTranslation } from 'react-i18next';
 import { Modal } from '../../components/ui/Modal';
 import { plainReviewReason } from '@shared/statusLights';
 import { toast } from '../../stores/toasts';
+import { EmptyState } from '../../components/ui/Surface';
+import { formatDateTimeShort } from '@shared/dateText';
 
 type Row = {
   idempotencyKey: string;
@@ -81,7 +83,7 @@ export function FiscalReviewDialog({
       title={t('reviews.title', { count: rows.length })}
     >
       {rows.length === 0 ? (
-        <p className="text-[13px]">{t('reviews.none')}</p>
+        <EmptyState compact title={t('reviews.none')} />
       ) : (
         <ul
           className="max-h-[60vh] space-y-2 overflow-auto"
@@ -90,20 +92,20 @@ export function FiscalReviewDialog({
           {rows.map((r) => (
             <li
               key={r.idempotencyKey}
-              className="rounded-lg border border-white/10 p-3 text-[13px]"
+              className="rounded-lg border border-white/10 p-3 text-ui"
             >
               <div className="font-semibold">
                 {[r.area, r.tableLabel].filter(Boolean).join(' · ') ||
                   t('reviews.sale')}
                 {r.total != null ? ` · ${r.total}` : ''} ·{' '}
                 <span className="font-normal text-[color:var(--pos-fg-muted)]">
-                  {new Date(r.createdAt).toLocaleString()}
+                  {formatDateTimeShort(r.createdAt)}
                 </span>
               </div>
               <div className="mt-1">
                 {plainReviewReason(r.kind, r.lastError)}
               </div>
-              <div className="mt-1 text-[11px] text-[color:var(--pos-fg-muted)]">
+              <div className="mt-1 text-2xs text-[color:var(--pos-fg-muted)]">
                 docId {r.idempotencyKey}
               </div>
               {active !== r.idempotencyKey ? (

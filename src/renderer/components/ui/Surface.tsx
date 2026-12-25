@@ -48,11 +48,11 @@ export function CardHeader({
       )}
     >
       <div className="min-w-0">
-        <div className="truncate text-[14px] font-semibold tracking-tight text-gray-50">
+        <div className="truncate text-sm font-semibold tracking-tight text-gray-50">
           {title}
         </div>
         {description ? (
-          <div className="mt-0.5 text-[12px] text-gray-400">{description}</div>
+          <div className="mt-0.5 text-xs text-gray-400">{description}</div>
         ) : null}
       </div>
       {actions ? (
@@ -82,11 +82,11 @@ export function PageHeader({
       )}
     >
       <div className="min-w-0">
-        <h1 className="text-[15px] font-medium leading-tight tracking-tight text-gray-100">
+        <h1 className="text-md font-medium leading-tight tracking-tight text-gray-100">
           {title}
         </h1>
         {description ? (
-          <p className="mt-1 text-[12px] text-gray-500">{description}</p>
+          <p className="mt-1 text-xs text-gray-500">{description}</p>
         ) : null}
       </div>
       {actions ? (
@@ -114,18 +114,18 @@ export function Stat({
 }) {
   const toneClass =
     tone === 'accent'
-      ? 'text-emerald-400'
+      ? 'text-success'
       : tone === 'warn'
-        ? 'text-amber-300'
+        ? 'text-warning'
         : tone === 'danger'
-          ? 'text-rose-300'
+          ? 'text-danger'
           : 'text-gray-50';
   return (
     <div className={cn('pos-stat', className)}>
       <div className="pos-stat-label truncate">{label}</div>
       <div className={cn('pos-stat-value truncate', toneClass)}>{value}</div>
       {hint ? (
-        <div className="mt-1 truncate text-[12px] text-gray-500">{hint}</div>
+        <div className="mt-1 truncate text-xs text-gray-500">{hint}</div>
       ) : null}
     </div>
   );
@@ -143,6 +143,11 @@ export function SectionLabel({
 
 export function Divider({ className }: { className?: string }) {
   return <div className={cn('pos-divider', className)} />;
+}
+
+/** Quiet block while a menu or floor is still loading. */
+export function Skeleton({ className }: { className?: string }) {
+  return <div className={cn('pos-skeleton', className)} aria-hidden />;
 }
 
 /** Placeholder for empty lists — never leave a panel blank. */
@@ -174,13 +179,92 @@ export function EmptyState({
           {icon}
         </div>
       ) : null}
-      <div className="text-[13px] font-medium text-gray-300">{title}</div>
+      <div className="text-ui font-medium text-gray-300">{title}</div>
       {description ? (
-        <div className="mt-1 max-w-xs text-[12px] text-gray-500">
-          {description}
-        </div>
+        <div className="mt-1 max-w-xs text-xs text-gray-500">{description}</div>
       ) : null}
       {action ? <div className="mt-3">{action}</div> : null}
+    </div>
+  );
+}
+
+/**
+ * Grey cards in the shape of a list while it loads, instead of a spinner:
+ * the page keeps its layout and does not jump when the rows arrive.
+ */
+export function SkeletonList({
+  rows = 4,
+  label,
+  className,
+}: {
+  rows?: number;
+  /** Read out to screen readers ("Loading…"). */
+  label?: string;
+  className?: string;
+}) {
+  return (
+    <div
+      className={cn('pos-load-delay space-y-2.5', className)}
+      role="status"
+      aria-label={label}
+    >
+      {Array.from({ length: rows }, (_, i) => (
+        <div
+          key={i}
+          className="rounded-[var(--pos-radius)] border border-[var(--pos-border)] p-3"
+        >
+          <Skeleton className="h-4 w-2/5" />
+          <Skeleton className="mt-2.5 h-3 w-3/5" />
+          <Skeleton className="mt-2 h-3 w-1/4" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Placeholder in the shape of a grouped list (a small section label over a
+ * card of rows with an icon and two lines), as on Notifications. Appears
+ * only if loading lasts past a moment (`.pos-load-delay`).
+ */
+export function SkeletonGroupList({
+  groups = [2, 3],
+  label,
+  className,
+}: {
+  /** Rows in each group. */
+  groups?: number[];
+  label?: string;
+  className?: string;
+}) {
+  return (
+    <div
+      className={cn('pos-load-delay space-y-4', className)}
+      role="status"
+      aria-label={label}
+    >
+      {groups.map((rows, g) => (
+        <div key={g}>
+          <Skeleton className="mb-2 h-3 w-24" />
+          <div className="overflow-hidden rounded-xl border border-[var(--pos-border)] bg-[var(--pos-surface)]">
+            {Array.from({ length: rows }, (_, i) => (
+              <div
+                key={i}
+                className={cn(
+                  'flex items-center gap-3 px-3 py-2.5',
+                  i > 0 && 'border-t border-[var(--pos-hairline)]',
+                )}
+              >
+                <Skeleton className="size-7 shrink-0 rounded-lg" />
+                <div className="min-w-0 flex-1">
+                  <Skeleton className="h-3.5 w-2/5" />
+                  <Skeleton className="mt-2 h-3 w-4/5" />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
     </div>
   );
 }

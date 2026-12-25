@@ -19,11 +19,11 @@ import { captureRendererException } from './sentryBrowser';
 import {
   installUnhandledErrorToasts,
   isExpectedRefusal,
-  isTransientNetworkError,
   reportAppError,
   resetReportAppErrorStateForTests,
   shouldIgnoreAppError,
 } from './reportAppError';
+import { isTransientNetworkError } from './networkError';
 
 describe('reportAppError', () => {
   afterEach(() => {
@@ -43,6 +43,17 @@ describe('reportAppError', () => {
     ).toBe(false);
     expect(shouldIgnoreAppError({ status: 401, message: 'unauthorized' })).toBe(
       true,
+    );
+  });
+
+  it('hides itself on a kitchen screen, where nobody can close it', () => {
+    vi.stubGlobal('window', { __KDS_APP__: true, location: { hash: '' } });
+    reportAppError(new Error('till_unreachable'), { key: 'kds.listTickets' });
+    vi.unstubAllGlobals();
+    expect(vi.mocked(toast.fromError).mock.calls[0][2]?.timeoutMs).toBe(12_000);
+    reportAppError(new Error('Could not send'), { key: 'send' });
+    expect(vi.mocked(toast.fromError).mock.calls[1][2]?.timeoutMs).toBe(
+      undefined,
     );
   });
 

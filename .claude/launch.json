@@ -9,6 +9,39 @@
         "dev"
       ],
       "port": 3000
+    },
+    {
+      "name": "dev-admin",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": [
+        "run",
+        "dev:admin"
+      ],
+      "port": 5174
+    },
+    {
+      "name": "remote-relay",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "cloud-relay",
+        "run",
+        "dev",
+        "--",
+        "--port",
+        "8787"
+      ],
+      "port": 8787,
+      "url": "http://localhost:8787"
+    },
+    {
+      "name": "mobile-admin",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": [
+        "run",
+        "dev:mobile:admin"
+      ],
+      "port": 5175
     }
   ]
 }

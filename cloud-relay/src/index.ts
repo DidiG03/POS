@@ -14,7 +14,7 @@ import {
   licenseCustomerId,
   venueIdForCustomer,
 } from '../../src/shared/remoteView';
-import { CORS_HEADERS, TILL_LICENSE_HEADER, json } from './http';
+import { CORS_HEADERS, TILL_LICENSE_HEADER, json, readTextUpTo } from './http';
 import { licenseFromHeader, verifyLicenseKey } from './license';
 
 export { VenueRelay } from './venue';
@@ -41,10 +41,6 @@ export default {
 
     if (url.pathname === '/v1/till/push') {
       if (request.method !== 'POST') return json({ error: 'Use POST' }, 405);
-      const length = Number(request.headers.get('content-length') || 0);
-      if (length > REMOTE_MAX_PUSH_BYTES) {
-        return json({ error: 'Push too large' }, 413);
-      }
       const key = licenseFromHeader(request.headers.get('authorization'));
       if (!key) return json({ error: 'Licence not accepted' }, 401);
       const headers: Record<string, string> = {
@@ -52,7 +48,9 @@ export default {
       };
       let cid: string | null;
       if (env.LICENSE_SIGNING_SECRET) {
-        cid = (await verifyLicenseKey(key, env.LICENSE_SIGNING_SECRET))?.cid ?? null;
+        cid =
+          (await verifyLicenseKey(key, env.LICENSE_SIGNING_SECRET))?.cid ??
+          null;
       } else {
         // Not verified yet: the venue's DO asks the billing server before
         // it stores anything. A forged key only reaches an empty DO.
@@ -61,10 +59,8 @@ export default {
       }
       if (!cid) return json({ error: 'Licence not accepted' }, 401);
       const venueId = await venueIdForCustomer(cid);
-      const body = await request.text();
-      if (body.length > REMOTE_MAX_PUSH_BYTES) {
-        return json({ error: 'Push too large' }, 413);
-      }
+      const body = await readTextUpTo(request, REMOTE_MAX_PUSH_BYTES);
+      if (body === null) return json({ error: 'Push too large' }, 413);
       const stub = env.VENUES.get(env.VENUES.idFromName(venueId));
       const res = await stub.fetch('https://venue/push', {
         method: 'POST',
@@ -81,7 +77,8 @@ export default {
 
     const m = /^\/v1\/venues\/([^/]+)\/(snapshot|live)$/.exec(url.pathname);
     if (m) {
-      const venueId = decodeURIComponent(m[1]);
+      // Not decoded: a venue id has nothing to decode, and a stray `%` threw.
+      const venueId = m[1];
       if (!isRemoteId(venueId)) return json({ error: 'Unknown venue' }, 404);
       const stub = env.VENUES.get(env.VENUES.idFromName(venueId));
       const res = await stub.fetch(`https://venue/${m[2]}`, request);

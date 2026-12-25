@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
-interface FavouritesState {
+export interface FavouritesState {
   byUser: Record<string, string[]>; // userId -> sku[]
   toggle: (userId: number, sku: string) => void;
   isFav: (userId: number | null | undefined, sku: string) => boolean;
@@ -17,7 +17,9 @@ export const useFavourites = create<FavouritesState>()(
           const key = String(userId);
           const current = s.byUser[key] || [];
           const has = current.includes(sku);
-          const next = has ? current.filter((x) => x !== sku) : [...current, sku];
+          const next = has
+            ? current.filter((x) => x !== sku)
+            : [...current, sku];
           return { byUser: { ...s.byUser, [key]: next } };
         }),
       isFav: (userId, sku) => {
@@ -34,5 +36,3 @@ export const useFavourites = create<FavouritesState>()(
     { name: 'pos-favourites', version: 1 },
   ),
 );
-
-

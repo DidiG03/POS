@@ -9,13 +9,13 @@
  *   - posReadCache.test.ts (same-snapshot ingest is a no-op)
  */
 import { describe, expect, it } from 'vitest';
-import fs from 'node:fs';
 import path from 'node:path';
+import { readSplitSource } from '../testing/readSplitSource';
 
 const root = path.resolve(__dirname, '../../..');
 
 function read(rel: string): string {
-  return fs.readFileSync(path.join(root, rel), 'utf8');
+  return readSplitSource(path.join(root, rel));
 }
 
 function sliceBetween(src: string, start: string, end: string): string {
@@ -60,10 +60,12 @@ describe('waiter UI stays responsive', () => {
     );
     expect(closed).not.toMatch(/await window\.api\.tables\.listOpen/);
 
-    const ensure = sliceBetween(
-      order,
-      'const ensureStoreTillOpen = useCallback',
-      'const orderPollGenRef',
+    // ensureStoreTillOpen lives in its own hook since the OrderPage split.
+    expect(order).toContain(
+      'const ensureStoreTillOpen = useEnsureStoreTillOpen(',
+    );
+    const ensure = read(
+      'src/renderer/app/pages/order/hooks/useEnsureStoreTillOpen.ts',
     );
     expect(ensure).toMatch(/void tryOrQueue\(\s*'tables\.setOpen'/);
     expect(ensure).toMatch(/void tryOrQueue\(\s*'covers\.save'/);
@@ -113,10 +115,13 @@ describe('waiter UI stays responsive', () => {
 
   it('preloads the course board when the ticket pane is shown, without a static dnd import', () => {
     const order = read('src/renderer/app/pages/OrderPage.tsx');
+    // The page and its parts (pages/order/*) sit at different depths.
     expect(order).not.toMatch(
-      /from ['"]\.\.\/components\/TicketCourseBoard['"]/,
+      /from ['"](?:\.\.\/)+components\/TicketCourseBoard['"]/,
     );
-    expect(order).toContain("import('../components/TicketCourseBoard')");
+    expect(order).toMatch(
+      /import\('(?:\.\.\/)+components\/TicketCourseBoard'\)/,
+    );
     expect(order).toContain('void loadTicketCourseBoard()');
     const preload = sliceBetween(
       order,
@@ -170,11 +175,9 @@ describe('waiter UI stays responsive', () => {
 
   it('does not hold Send on kitchen TCP — print is fire-and-forget after the order is logged', () => {
     const order = read('src/renderer/app/pages/OrderPage.tsx');
-    const fire = sliceBetween(
-      order,
-      'const runKitchenFire = useCallback',
-      'const printSeatBill = useCallback',
-    );
+    // runKitchenFire lives in its own hook since the OrderPage split.
+    expect(order).toContain('const runKitchenFire = useKitchenFire(');
+    const fire = read('src/renderer/app/pages/order/hooks/useKitchenFire.ts');
     expect(fire).toMatch(/void printTicket\(/);
     expect(fire).not.toMatch(/await printTicket\(/);
     expect(order).toContain('const LIVE_TICKET_BUDGET_MS = 2_000');

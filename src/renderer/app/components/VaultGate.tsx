@@ -116,9 +116,7 @@ export function VaultGate({ children }: { children: React.ReactNode }) {
               <h1 className="text-base font-semibold">
                 {t('vault.brokenTitle')}
               </h1>
-              <p className="text-[13px] text-gray-400">
-                {t('vault.brokenBody')}
-              </p>
+              <p className="text-ui text-gray-400">{t('vault.brokenBody')}</p>
             </>
           ) : null}
 
@@ -127,14 +125,10 @@ export function VaultGate({ children }: { children: React.ReactNode }) {
               <h1 className="text-base font-semibold">
                 {t('vault.setupTitle')}
               </h1>
-              <p className="text-[13px] text-gray-400">
-                {t('vault.setupBody')}
-              </p>
-              <p className="text-[12px] text-gray-500">
-                {t('vault.setupHint')}
-              </p>
+              <p className="text-ui text-gray-400">{t('vault.setupBody')}</p>
+              <p className="text-xs text-gray-500">{t('vault.setupHint')}</p>
               {errorText ? (
-                <p className="text-[12px] text-red-300">{errorText}</p>
+                <p className="text-xs text-danger">{errorText}</p>
               ) : null}
               <Button
                 variant="primary"
@@ -145,6 +139,11 @@ export function VaultGate({ children }: { children: React.ReactNode }) {
               >
                 {t('vault.create')}
               </Button>
+              {busy ? (
+                <p role="status" className="text-xs text-gray-400">
+                  {t('vault.creating')}
+                </p>
+              ) : null}
             </>
           ) : null}
 
@@ -153,13 +152,11 @@ export function VaultGate({ children }: { children: React.ReactNode }) {
               <h1 className="text-base font-semibold">
                 {t('vault.recoveryTitle')}
               </h1>
-              <p className="text-[13px] text-gray-400">
-                {t('vault.recoveryBody')}
-              </p>
-              <pre className="whitespace-pre-wrap break-all rounded-md bg-gray-950/50 px-3 py-2 text-[13px] tracking-wide">
+              <p className="text-ui text-gray-400">{t('vault.recoveryBody')}</p>
+              <pre className="whitespace-pre-wrap break-all rounded-md bg-gray-950/50 px-3 py-2 text-ui tracking-wide">
                 {recoveryKey}
               </pre>
-              <label className="flex items-start gap-2 text-[13px] text-gray-300">
+              <label className="flex items-start gap-2 text-ui text-gray-300">
                 <input
                   type="checkbox"
                   className="mt-0.5"
@@ -188,7 +185,7 @@ export function VaultGate({ children }: { children: React.ReactNode }) {
               <h1 className="text-base font-semibold">
                 {t('vault.unlockTitle')}
               </h1>
-              <p className="text-[13px] text-gray-400">
+              <p className="text-ui text-gray-400">
                 {t('vault.unlockRecoveryBody')}
               </p>
               <Field label={t('vault.recoveryKey')} error={errorText}>

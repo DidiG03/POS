@@ -4,11 +4,22 @@ export function normalizeLng(v: unknown): 'en' | 'sq' {
   return String(v || '').toLowerCase() === 'sq' ? 'sq' : 'en';
 }
 
+/** Dev-only: `localStorage pos-ui-lang = qps` pads Albanian by ~40%. */
+export function wantsLongLocale(): boolean {
+  try {
+    return localStorage.getItem(POS_UI_LANG_STORAGE_KEY) === 'qps';
+  } catch {
+    return false;
+  }
+}
+
 export function readStoredPosUiLang(): 'en' | 'sq' {
   try {
-    return normalizeLng(localStorage.getItem(POS_UI_LANG_STORAGE_KEY));
+    const raw = localStorage.getItem(POS_UI_LANG_STORAGE_KEY);
+    if (raw == null || raw === '') return 'sq';
+    return normalizeLng(raw);
   } catch {
-    return 'en';
+    return 'sq';
   }
 }
 

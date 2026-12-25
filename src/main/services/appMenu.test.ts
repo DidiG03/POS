@@ -93,6 +93,23 @@ describe('buildAppMenuTemplate', () => {
     ).toBe(true);
   });
 
+  it('offers the backup actions first in the till’s File menu, not in Admin', () => {
+    const fileMenu = (opts: object) =>
+      (
+        buildAppMenuTemplate({ ...base, platform: 'win32', ...opts }).find(
+          (item) => item.label === 'File',
+        )!.submenu as Electron.MenuItemConstructorOptions[]
+      ).map((item) => item.label ?? item.type ?? item.role);
+    const run: string[] = [];
+    expect(
+      fileMenu({
+        onSaveBackup: () => run.push('save'),
+        onAddBackup: () => run.push('add'),
+      }).slice(0, 3),
+    ).toEqual(['Save Backup To…', 'Add Backup From…', 'separator']);
+    expect(fileMenu({})[0]).toBe('Check for Updates…');
+  });
+
   it('shows this till’s address on POS Help, not Admin', () => {
     const pos = buildAppMenuTemplate({
       ...base,

@@ -15,6 +15,7 @@
     "close": "Close",
     "confirm": "Confirm",
     "retry": "Retry",
+    "notLoaded": "Could not be loaded",
     "save": "Save",
     "saving": "Saving…",
     "loading": "Loading…",
@@ -77,11 +78,14 @@
     "toastWarning": "Check this",
     "toastError": "Something went wrong",
     "tillOnly": "This can only be done on the till itself. Open Admin on the till computer and do it there.",
+    "tillUnreachable": "Cannot reach the till. Check that it is on and on the same Wi-Fi.",
+    "tillTimeout": "The till took too long to answer. If you were saving something, check whether it went through before you try again.",
     "notificationsStale": "Offline: last known count",
     "toastDetails": "Details",
     "actionFailed": "That didn't work. Try again.",
     "viewMore": "View more",
-    "viewLess": "View less"
+    "viewLess": "View less",
+    "clear": "Clear"
   },
   "failedSync": {
     "dismissAllConfirm": "Discard all {{count}} unsent actions? Orders, voids and payments in this list will not reach the till.",
@@ -139,6 +143,7 @@
     "setupBody": "Receipts on this PC stay encrypted. After this, the till opens with the Windows or Mac login on this computer. Staff PINs are separate.",
     "setupHint": "You will be shown a recovery key. Store it off this computer. It is the only way to open receipts if this PC is replaced.",
     "create": "Encrypt this till",
+    "creating": "Encrypting the receipts. With many receipts this can take a minute or two. Leave OneTap open.",
     "recoveryTitle": "Save this recovery key",
     "recoveryBody": "If this PC is replaced or the Windows/Mac login is reset, this key is the only way to open receipts. Keep it off this PC — a phone photo or a paper in a safe.",
     "wroteItDown": "I stored this recovery key somewhere that is not this computer",
@@ -292,9 +297,10 @@
     "printerJobFailed": "Did not print on the {{printer}} printer.",
     "printerJobReprint": "Reprint",
     "printerJobReprintFailed": "Could not reprint. Check the printer and try again.",
-    "tillUnreachable": "Cannot reach the till. Check that it is on and on the same Wi-Fi.",
     "queuedWaiting_one": "{{count}} order or payment is saved on this phone and will send when the till is back.",
-    "queuedWaiting_other": "{{count}} orders or payments are saved on this phone and will send when the till is back."
+    "queuedWaiting_other": "{{count}} orders or payments are saved on this phone and will send when the till is back.",
+    "navWithUnread_one": "{{label}}, {{count}} unread",
+    "navWithUnread_other": "{{label}}, {{count}} unread"
   },
   "adminLayout": {
     "panelTitle": "Admin",
@@ -308,7 +314,7 @@
     "connPoor": "Poor",
     "connGood": "Good",
     "connGreat": "Great",
-    "connCannotReach": "Cannot reach POS backend",
+    "tillAway": "The till can’t be reached. What is shown below may be out of date.",
     "connLatency": "Latency: {{ms}}ms{{extra}}",
     "connLatencyTooltip": "Latency: {{ms}} ms",
     "connLatencyWithLast": "Latency: {{ms}} ms • Last checked: {{when}}",
@@ -418,23 +424,25 @@
     "firstAdminCreating": "Creating…",
     "firstAdminCreated": "Admin created. Select them below and enter your PIN.",
     "firstAdminCreateFailed": "Failed to create admin",
-    "firstAdminOnTill": "Create the first admin on the till itself. After that you can sign in from this device.",
+    "firstAdminOnTill": "Create the first admin in OneTap Admin on the till computer. After that you can sign in from this device.",
     "admins": "Admins",
     "notClockedIn": "Not clocked in",
     "clockedIn": "Clocked in",
     "noStaffSync": "No waiters or cashiers yet. Sign in with OneTap Admin, then add staff there.",
     "waitingForAdminSetup": "Till is unlocked. Create the first admin next.",
-    "waitingForAdminSetupHelp": "Open OneTap Admin on a phone on this Wi-Fi, scan for this till, then create the first admin with a name and PIN.",
+    "waitingForAdminSetupHelp": "Install OneTap Admin on this computer, open it and create the first admin with a name and PIN. After that you can use OneTap Admin on a phone too.",
     "loadingStaff": "Loading staff…",
     "noAdminUsersShort": "No admin users",
     "loginSubmit": "Log in",
     "pinPlaceholder": "PIN",
+    "pinPad": "PIN pad",
+    "pinBackspace": "Delete digit",
     "waiterFiscal": {
       "title": "Fiskalizimi for {{name}}",
       "enterPin": "An admin's PIN is needed to change fiskalizimi for {{name}}.",
       "label": "Fiskalizimi",
       "onHint": "Payments taken by this waiter are reported to the tax office.",
-      "offHint": "Payments taken by this waiter are NOT sent to the tax office at once: each is kept as not yet fiscalised, for review and filing.",
+      "offHint": "Payments taken by this waiter are recorded without fiskalizimi. They are NOT sent to the tax office, not even after fiskalizimi is switched back on.",
       "turnedOn": "Fiskalizimi activated for {{name}}",
       "turnedOff": "Fiskalizimi deactivated for {{name}}",
       "done": "Done",
@@ -455,7 +463,12 @@
     "invalidPinAttemptsLeft_other": "That PIN is incorrect. {{count}} attempts left on this device before sign-in locks.",
     "pairDevice": "Pair this device",
     "pairDeviceHint": "This device is not paired with the till yet. Enter the pairing code shown in Admin.",
-    "pairDeviceFailed": "That pairing code was not accepted. Check it in Admin and try again."
+    "pairDeviceFailed": "That pairing code was not accepted. Check it in Admin and try again.",
+    "pairHeader": "Connect device",
+    "pairTitle": "Connect this device to the till",
+    "pairBody": "Find the pairing code in Admin → Settings → LAN / Tablets.",
+    "pairingCodeLabel": "Pairing code",
+    "nobodyClockedIn": "Nobody is clocked in yet"
   },
   "routes": {
     "loading": "Loading…",
@@ -516,7 +529,8 @@
     "daySummaryFailed": "Could not print day summary",
     "fiscalRegistered": "FISKALIZUAR",
     "fiscalPendingTitle": "FISKALIZIMI NE PRITJE",
-    "fiscalPendingBody": "Invoice will be sent to tax when the connection returns."
+    "fiscalPendingBody": "Invoice will be sent to tax when the connection returns.",
+    "voidedListFailed": "Could not load the voided list."
   },
   "waiterOrders": {
     "title": "Orders",
@@ -548,7 +562,57 @@
     "flag": {
       "rush": "Rush",
       "allergy": "Allergy"
-    }
+    },
+    "displayStation": "Display station",
+    "displayStationHelp": "Choose which prep station this screen shows. Your choice is saved for next time.",
+    "notConnected": "Not connected yet.",
+    "emptyTicket": "No items on this ticket.",
+    "bumpItem": "Bump item",
+    "cooking": "Cooking",
+    "ready": "Ready",
+    "ticketSummary": "Full ticket summary",
+    "devBumpMenu": "Bump (development)",
+    "displayTitle": "{{station}} display",
+    "cookerTitle": "Cooker · {{title}}",
+    "loadingTicket": "Loading ticket…",
+    "updatesOnlyInApp": "Updates are only available in the KDS app.",
+    "upToDate": "You are on the latest version.",
+    "updateCheckFailed": "Failed to check for updates.",
+    "checkingUpdates": "Checking…",
+    "checkUpdates": "Check for updates",
+    "ageState": {
+      "fresh": "On time",
+      "warning": "Getting late",
+      "late": "Late"
+    },
+    "tabs": "Kitchen display tabs",
+    "tabNew": "New",
+    "tabDone": "Done",
+    "hostOff": "Kitchen Display is turned off in Admin → Settings → Kitchen Display. Orders still print; this screen stays empty until it is turned back on.",
+    "previousPage": "Previous page, {{count}} tickets",
+    "nextPage": "Next page, {{count}} more tickets",
+    "bumpTicket": "Bump ticket",
+    "theme": "Theme",
+    "themeHelp": "Switch this kitchen screen between dark and light. Your choice is kept after restarts and updates.",
+    "cookerScreen": "Cooker screen (this device)",
+    "cookerHelp": "The kitchen works in two steps: cook, then pickup. Turn this on at the cook's station: kitchen items appear here first, and bumping a line marks it cooked. Leave it off on the main pickup screen: there items stay locked until the cook bumps them, then turn green (ready) for the final bump.",
+    "cookerOn": "This screen is the cooker. The main kitchen screen waits until each item is bumped here before the waiter can pick it up.",
+    "app": "App",
+    "appHelp": "Check for a new version, or quit the kitchen display.",
+    "quitApp": "Quit KDS",
+    "posConnection": "Connection to the till",
+    "timerColors": "Timer colors",
+    "timerGreen": "Green",
+    "timerAmber": "Amber",
+    "timerRed": "Red",
+    "timerUnder": "under {{min}} min",
+    "timerOver": "{{min}} min or more",
+    "thisScreen": "This screen",
+    "firedAgo": "Sent {{time}} ago",
+    "ticketLoadFailed": "Could not load the full ticket. Check the connection to the till and try again.",
+    "clearDoneFailed": "Could not clear the done tickets. Try again.",
+    "updateReady": "Version {{version}} is downloaded and ready to install.",
+    "updateDownloading": "Version {{version}} is available. Downloading…"
   },
   "tables": {
     "loading": "Loading tables…",
@@ -588,7 +652,16 @@
       "idle": "Waiting too long",
       "free": "Free"
     },
-    "legend": "Table colours"
+    "legend": "Table colours",
+    "a11yLastChange_one": "last change {{count}} minute ago",
+    "a11yLastChange_other": "last change {{count}} minutes ago",
+    "summaryBusy_one": "{{count}} busy",
+    "summaryBusy_other": "{{count}} busy",
+    "summaryFree_one": "{{count}} free",
+    "summaryFree_other": "{{count}} free",
+    "summaryIdle_one": "{{count}} waiting",
+    "summaryIdle_other": "{{count}} waiting",
+    "occupiedLoading": "The till is slow to answer. Still loading the tables…"
   },
   "preferences": {
     "loadFailed": "Could not load preferences, so nothing was saved. Reopen this page and try again.",
@@ -756,7 +829,7 @@
     "backupNow": "Backup now",
     "creating": "Creating…",
     "refresh": "Refresh",
-    "help": "Backups are stored on this POS computer. Restoring will overwrite the current database and restart the app.",
+    "help": "Backups are stored on this POS computer. Restoring will overwrite the current database and restart the app. To restore one from a USB stick or another computer, first choose File → Add Backup From… on the till.",
     "empty": "No backups yet.",
     "restore": "Restore",
     "restoreConfirm": "Restore backup {{name}}?\n\nThis will overwrite the current database and restart the app.",
@@ -765,6 +838,9 @@
     "created": "Backup created.",
     "restoreFailed": "Restore failed",
     "restoring": "Restoring…",
+    "keyTitle": "Recovery key needed",
+    "keyBody": "This backup was made by another till, or with a key this till no longer has. Type the recovery key that was saved when that till was set up.",
+    "keyWrong": "This recovery key does not open the backup. Compare it with the saved one, and check that the file \"OneTap-backup-key-….json\" was in the same folder as the backup when you added it.",
     "restoredDev": "Restored. App will close now (dev mode). Please run \"npm run dev\" again.",
     "autoTitle": "Automatic backups",
     "autoHelp": "Off unless switched on. When on: a backup after every Z report and every few hours, checked after it is written, copied to the folder below, and the newest ones kept. Service never waits for it.",
@@ -794,7 +870,7 @@
     "disableHelp": "Stores the till's database unencrypted. Use this on computers where the encrypted database fails with \"disk I/O error\". Staff still log in with their PIN, and FileVault / BitLocker still encrypt the computer's disk.",
     "disableButton": "Turn off Disk protection",
     "disableConfirmTitle": "Turn off Disk protection?",
-    "disableConfirmBody": "Every record is copied into an unencrypted database and checked before the till switches to it. The till pauses for a few seconds to a minute; do it when nobody is ringing up a sale. The encrypted file is kept as a backup. Backups made while protection was on can only be restored after turning it on again.",
+    "disableConfirmBody": "Every record is copied into an unencrypted database and checked before the till switches to it. The till pauses for a few seconds to a minute; do it when nobody is ringing up a sale. The encrypted file is kept as a backup. Backups made while protection was on can still be restored on this till.",
     "disableDone": "Disk protection is off. {{rows}} records were copied and checked.",
     "disableFailed": "Disk protection could not be turned off. Nothing was changed.",
     "oldFileKept": "Previous file kept as {{file}}.",
@@ -889,7 +965,7 @@
     "saved": "Saved printer profiles + routing.",
     "saveFailed": "Save failed",
     "save": "Save Printers",
-    "serialUnavailable": "Serial ports unavailable. Run: pnpm run serial:rebuild",
+    "serialUnavailable": "Serial ports are not available on this computer.",
     "noSerial": "No serial ports found.",
     "addRouteTitle": "Add category route",
     "category": "Category",
@@ -941,7 +1017,13 @@
     "baudPlaceholder": "Baud rate",
     "currentNamed": "{{name}} ({{ip}}:{{port}})",
     "defaultPrinterParen": "(default printer)",
-    "noneParen": "(none)"
+    "noneParen": "(none)",
+    "scanHelp": "Scan finds receipt printers on this network (port 9100). If yours is missing, type its address below.",
+    "silentPrint": "Print without asking (no print window)",
+    "rawEscpos": "Send raw ESC/POS (recommended for receipt printers)",
+    "serialTypical": "Typical for Epson: 19200, none, 8, 1.",
+    "testPrintHelp": "Prints a short test slip with the settings above.",
+    "notSet": "(not set)"
   },
   "settingsFloor": {
     "preview": "Preview floor",
@@ -974,7 +1056,15 @@
     "seatsMin": "A table needs at least 1 seat.",
     "seatsMinOn": "Table {{label}} needs at least 1 seat.",
     "duplicateLabel": "Another table in this area is already called {{label}}. Give each table its own name.",
-    "labelRequired": "Every table needs a name."
+    "labelRequired": "Every table needs a name.",
+    "doubleClickRename": "Double-click to rename",
+    "nameLabel": "Name",
+    "seats": "Seats",
+    "color": "Color",
+    "area": "Area",
+    "bar": "Bar",
+    "noLabel": "(no name)",
+    "defaultColor": "Default color"
   },
   "zReport": {
     "title": "Z report (end of day)",
@@ -1273,6 +1363,8 @@
     "voidingBtn": "Voiding…",
     "clear": "Clear",
     "sendOrder": "Send Order",
+    "menuSendBar_one": "{{count}} item · {{total}}",
+    "menuSendBar_other": "{{count}} items · {{total}}",
     "printTicket": "Print Ticket",
     "pay": "Pay",
     "paying": "Paying…",
@@ -1306,6 +1398,7 @@
     "paymentNotRecorded": "The table is still open. Fix the error and pay again.",
     "paymentNeedsTill": "Cannot reach the till. The table stays open — tap Pay again.",
     "paymentRecordedPrintQueued": "Payment recorded. Receipt will print when the printer is back.",
+    "paymentRecordedNotPrinted": "Payment recorded. The receipt did not print.",
     "paymentRecordedFiscalQueued": "Payment recorded. Fiskalizimi will send when the internet is back (48-hour window).",
     "alreadyPaid": "This table was already paid.",
     "kitchenPrintQueued": "Order sent. Kitchen printer will retry.",
@@ -1464,7 +1557,12 @@
       "SENT": "The till has it.",
       "IN_KITCHEN": "On the kitchen display.",
       "DONE": "The kitchen marked it done."
-    }
+    },
+    "moreActions": "More actions",
+    "qtyLess": "One less",
+    "qtyMore": "One more",
+    "categories": "Categories",
+    "removeOne": "Remove one"
   },
   "reservations": {
     "timeRequired": "Choose a time for the reservation.",
@@ -1609,11 +1707,14 @@
       "COMPLETED": "Completed",
       "CANCELLED": "Cancelled",
       "NO_SHOW": "No show"
-    }
+    },
+    "changeDate": "Click to change date"
   },
   "adminOverview": {
     "cloudBusinessCodeMissing": "Cloud is enabled but Business code is missing. Set it in Settings → Cloud (Hosted).",
     "loadFailed": "Failed to load admin overview.",
+    "shownAsOf": "Shown as of {{when}}.",
+    "shiftsLoadFailed": "Could not load the shifts.",
     "todaySnapshot": "Today at a glance",
     "emptyTodayHint": "No closed tickets yet today. Open orders and live shifts still show here.",
     "emptyTodayHintNoClock": "No closed tickets yet today.",
@@ -1964,7 +2065,16 @@
     "vatUnsetNotice_one": "{{count}} item has VAT 0%. 0% means “not set”: it is charged, printed and filed with the tax service at the default rate ({{pct}}%). Set the real rate if it differs.",
     "vatUnsetNotice_other": "{{count}} items have VAT 0%. 0% means “not set”: they are charged, printed and filed with the tax service at the default rate ({{pct}}%). Set the real rate on any that differ.",
     "vatZeroHint": "0% means “not set”: the default rate is charged and filed.",
-    "vatRatePct": "VAT rate (%)"
+    "vatRatePct": "VAT rate (%)",
+    "importNoRows": "No menu rows were found in the file.",
+    "importOldExcel": "Old Excel files (.xls) cannot be read. Open the file in Excel, choose Save As, pick Excel Workbook (.xlsx) and import that file.",
+    "importNote": {
+      "noPrice": "{{sheet}}: \"{{name}}\" was skipped, its price could not be read.",
+      "noHeader": "{{sheet}}: no \"Name\" and \"Price\" headings were found. The first column was taken as the name and the first column with numbers as the price. Check the list below before you import.",
+      "barcodeNotWhole": "{{sheet}}: the barcode of \"{{name}}\" ({{code}}) is not a whole number. It is imported without a barcode.",
+      "barcodeRounded": "{{sheet}}: Excel rounded the barcode of \"{{name}}\" ({{code}}). It is imported without a barcode.",
+      "barcodeTwice": "Barcode {{code}} is on both \"{{kept}}\" and \"{{name}}\". It stays on \"{{kept}}\"; \"{{name}}\" is imported without a barcode."
+    }
   },
   "adminReview": {
     "title": "Business Review",
@@ -2084,7 +2194,10 @@
   "time": {
     "minutesAgo": "{{count}}m ago",
     "hoursAgo": "{{count}}h ago",
-    "daysAgo": "{{count}}d ago"
+    "daysAgo": "{{count}}d ago",
+    "minutesShort": "{{count}}m",
+    "hoursShort": "{{count}}h",
+    "daysShort": "{{count}}d"
   },
   "inbox": {
     "groupFiscal": "Fiskalizimi",
@@ -2131,7 +2244,31 @@
     "shiftClosedTitle": "Shift auto-closed",
     "receiptAuditTitle": "Receipt could not be saved",
     "fallbackTitle": "{{text}}",
-    "pinSummaryCount": "Wrong PIN on this account: {{count}} attempts in the last {{minutes}} minutes."
+    "pinSummaryCount": "Wrong PIN on this account: {{count}} attempts in the last {{minutes}} minutes.",
+    "searchStaff": "Search staff",
+    "noStaff": "No staff",
+    "noStaffMatch": "No staff match that search.",
+    "noWaiters": "No waiters configured yet.",
+    "ticketsByStaff": "Tickets by staff",
+    "salesByStaff": "Sales by staff",
+    "today": "Today",
+    "printFailedTitle": "Did not print",
+    "printFailedSummary": "A slip for {{where}} did not print. Reprint it from Printer jobs.",
+    "printQueuedTitle": "Printer offline",
+    "printQueuedSummary": "The slip for {{where}} will print when the printer is back.",
+    "printerProblemTitle": "Printer problem",
+    "pinPausedTitle": "Phone approvals paused",
+    "pinPausedSummary": "Manager PIN approvals from phones are paused for {{minutes}} minutes after {{count}} wrong PINs. Approvals at the till still work.",
+    "overdueTitle": "Table open a long time",
+    "overdueSummary": "{{where}} has been open over {{hours}} hours, {{amount}} unpaid.",
+    "overdueSummaryNothing": "{{where}} has been open over {{hours}} hours, nothing unpaid.",
+    "dayToday": "Today",
+    "dayYesterday": "Yesterday",
+    "dayEarlier": "Earlier",
+    "needsAction": "Needs action",
+    "reprintAll": "Reprint all",
+    "allCaughtUp": "All caught up",
+    "allCaughtUpHint": "New notifications will show here."
   },
   "adminLan": {
     "loadFailed": "Could not load the network settings, so nothing was changed. Reopen this page and try again.",
@@ -2166,7 +2303,41 @@
     "title": "Printer",
     "problemTitle": "Printer problem",
     "receiptTitle": "Receipt",
-    "backTitle": "Printer back online"
+    "backTitle": "Printer back online",
+    "msg": {
+      "namedPrinter": "The {{name}} printer",
+      "receiptPrinter": "The receipt printer",
+      "kitchenPrinter": "A kitchen printer",
+      "queuedReceipts": "{{printer}} is offline. Receipts will print when it is back.",
+      "queuedSlips": "{{printer}} is offline. Slips will print when it is back.",
+      "failedGuest": "{{printer}} could not print the {{slip}} for {{where}}. Print it again from Printer jobs.",
+      "failedStation": "{{printer}} could not print the {{slip}} for {{where}}. Tell the kitchen, or reprint it from Printer jobs.",
+      "aTable": "a table",
+      "slip": {
+        "PAYMENT": "guest receipt",
+        "TICKET": "bill",
+        "CORRECTION": "corrective slip",
+        "VOID": "void slip",
+        "ORDER": "order"
+      },
+      "receiptLater": "Payment recorded. Receipt will print when the printer is back.",
+      "orderRetry": "Order sent. Kitchen printer will retry.",
+      "noPrinter": "No printer is set up, so nothing was printed. An admin can add one under Printers.",
+      "recovered_one": "A print that was waiting went through.",
+      "recovered_other": "{{count}} prints that were waiting went through.",
+      "lateCopies_one": "One kitchen slip is marked LATE COPY.",
+      "lateCopies_other": "{{count}} kitchen slips are marked LATE COPY.",
+      "totalsCorrected": "The payment was corrected from the menu and the ticket items.",
+      "receiptNotSaved": "The receipt record could not be saved.",
+      "testFailed": "Printer test failed. Check power, paper and the IP/port settings."
+    },
+    "error": {
+      "PAPER_OUT": "Printer is out of paper. Reload paper and try again.",
+      "JAM": "Printer has a paper jam. Clear the jam and try again.",
+      "COVER_OPEN": "Printer cover is open. Close it and try again.",
+      "OFFLINE": "Printer is offline or unreachable. Check power, cables or Wi‑Fi, and the IP/port.",
+      "PERMISSION": "Printing is blocked by system permissions. Ask an admin to allow printer access."
+    }
   },
   "app": {
     "updateRequiredTitle": "Update the app",
@@ -2241,7 +2412,8 @@
       "ip": "Address",
       "port": "Port",
       "chooseRole": "Choose what it prints.",
-      "addButton": "Add printer"
+      "addButton": "Add printer",
+      "kitchen": "Kitchen"
     },
     "menu": {
       "count": "{{count}} items on the menu.",
@@ -2379,6 +2551,122 @@
     "saved": "Saved. Open screens update within seconds.",
     "failed": "Could not save."
   },
+  "clock": {
+    "title": "Clock in / out",
+    "staffLine": "Staff: {{name}} · Role: {{role}}",
+    "backToLogin": "Back to login",
+    "shiftStatus": "Shift status",
+    "open": "OPEN",
+    "closed": "CLOSED",
+    "openedAt": "Opened at: {{time}}",
+    "refresh": "Refresh",
+    "clockingIn": "Clocking in…",
+    "clockIn": "Clock in",
+    "clockingOut": "Clocking out…",
+    "clockOut": "Clock out",
+    "confirmOut": "Clock out now?",
+    "openTables": "You still have open tables.",
+    "kitchenOnly": "Kitchen staff accounts are clock-only and cannot access Tables, Orders or Reports."
+  },
+  "updater": {
+    "available": "Update Available",
+    "versionAvailable": "Version {{version}} is available",
+    "releaseNotes": "Release notes",
+    "download": "Download",
+    "later": "Later",
+    "downloading": "Downloading Update",
+    "ready": "Update Ready to Install",
+    "readyBody": "Version {{version}} has been downloaded. The app will restart to install.",
+    "install": "Install & Restart",
+    "restartConfirm": "The app will restart to install the update. Continue?",
+    "error": "Update error",
+    "downloadFailed": "Failed to download update",
+    "installFailed": "Failed to install update",
+    "autoTitle": "Updating automatically",
+    "autoBodyVersion": "Version {{version}} is ready. Restarting to install in {{seconds}}s.",
+    "autoBody": "Update ready. Restarting to install in {{seconds}}s.",
+    "installNow": "Install now",
+    "checking": "Checking for updates…"
+  },
+  "errors": {
+    "somethingWrong": "Something went wrong",
+    "somethingWrongBody": "The application encountered an unexpected error. Please try refreshing the page or contact support if the problem persists.",
+    "detailsDev": "Error details (dev only)",
+    "tryAgain": "Try again",
+    "reload": "Reload Application"
+  },
+  "floor": {
+    "resetDefault": "Reset to default",
+    "deleteShape": "Delete shape",
+    "deleteTable": "Delete table"
+  },
+  "tickets": {
+    "transferFromNamed": "From {{name}}",
+    "transferFromNamedAt": "From {{name}} ({{table}})",
+    "transferFromPlace": "From {{table}}",
+    "tableMoved": "Table was moved",
+    "ownerChanged": "Owner changed",
+    "transferBy": "By {{name}}",
+    "transferTo": "To {{name}}",
+    "transferredIn": "Tickets this waiter received via a table transfer in this period",
+    "transferredInShort": "Transferred in"
+  },
+  "userTickets": {
+    "status": {
+      "PAID": "Paid",
+      "ACTIVE": "Active",
+      "VOIDED": "Voided",
+      "TRANSFERRED": "Transferred",
+      "TRANSFERRED_OUT": "Transferred out"
+    },
+    "filter": {
+      "ALL": "All"
+    },
+    "transferredTooltip": "This ticket was moved to another table. Revenue is counted on the destination ticket.",
+    "statusTooltip": "Status: {{status}}",
+    "total": "Total",
+    "tableUnknown": "Table —",
+    "sale": "Sale",
+    "noActiveItems": "No active items on this ticket.",
+    "noSaleItems": "No items on this sale.",
+    "colItem": "Item",
+    "colQty": "Qty",
+    "colAmount": "Amount",
+    "titleNamedTickets": "{{name}}'s tickets",
+    "titleNamedSales": "{{name}}'s sales",
+    "titleTickets": "User tickets",
+    "titleSales": "User sales",
+    "allDays": "All days",
+    "showGrid": "Show grid",
+    "showList": "Show list",
+    "grid": "Grid",
+    "list": "List",
+    "statusFilter": "Status filter",
+    "subtotal": "Subtotal",
+    "vat": "VAT",
+    "disabled": "Disabled",
+    "tickets": "Tickets",
+    "sales": "Sales",
+    "noTicketsMatch": "No tickets match this filter.",
+    "noSalesMatch": "No sales match this filter.",
+    "tryAnother": "Try a different status or another day.",
+    "staff": "Staff",
+    "openStaff": "Open {{name}}",
+    "moreItems_one": "+{{count}} more item",
+    "moreItems_other": "+{{count}} more items",
+    "voidedItems_one": "{{count}} voided item",
+    "voidedItems_other": "{{count}} voided items"
+  },
+  "statusLights": {
+    "ok": "Working",
+    "attention": "Needs attention",
+    "down": "Not working",
+    "off": "Off"
+  },
+  "numpad": {
+    "label": "Number pad",
+    "decimal": "Decimal separator"
+  },
   "remoteView": {
     "navLabel": "Remote view",
     "title": "Remote view",
@@ -2451,5 +2739,19 @@
     "thisOne": "This device",
     "remove": "Remove",
     "privacyNote": "Updates are encrypted on the till for each paired device. The relay in the cloud stores only data it cannot read."
+  },
+  "tillHealth": {
+    "diskLow": "The till's disk has {{free}} free. Free up space on that computer.",
+    "diskFull": "The till's disk has only {{free}} free. Sales may soon fail to save. Free up space on that computer.",
+    "backupOld": "No backup has been saved off the till for {{count}} days. On the till, use File → Save Backup To… with a USB stick or a synced folder.",
+    "backupNever": "No backup has ever been saved off the till. If its disk fails, every sale is lost. On the till, use File → Save Backup To… with a USB stick or a synced folder.",
+    "autoBackupFailed": "The last automatic backup failed: {{error}}. Check the backup folder in Settings › Backups.",
+    "autoBackupStale": "No automatic backup has succeeded for {{count}} hours. Check Settings › Backups.",
+    "clockFast": "The till's clock is {{count}} minutes fast. Receipts and reports use it: set the time on that computer.",
+    "clockSlow": "The till's clock is {{count}} minutes slow. Receipts and reports use it: set the time on that computer.",
+    "olderApps_one": "{{count}} phone or tablet uses an app older than this till: {{versions}}. Update it: some features, such as reprinting receipts, need the same version.",
+    "olderApps_other": "{{count}} phones or tablets use an app older than this till: {{versions}}. Update them: some features, such as reprinting receipts, need the same version.",
+    "fiscalReviews_one": "{{count}} sale has no tax invoice yet: the tax service refused or did not confirm it. Open Settings › Fiskalizimi to see why and send it again.",
+    "fiscalReviews_other": "{{count}} sales have no tax invoice yet: the tax service refused or did not confirm them. Open Settings › Fiskalizimi to see why and send them again."
   }
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
@@ -355,12 +355,15 @@ export default function ReservationsLayout() {
     }
   }, []);
 
+  const paidGen = useRef(0);
   const reloadPaidTables = useCallback(async () => {
+    const gen = ++paidGen.current;
     try {
       const paid = await window.api.tickets.listPaidTables({
         dateIso: date.toISOString(),
       });
-      if (Array.isArray(paid)) setPaidTables(paid);
+      // Not the answer for a day the host has already left.
+      if (gen === paidGen.current && Array.isArray(paid)) setPaidTables(paid);
     } catch {
       // Older tills may not expose paid-table lookup to HOST.
     }
@@ -585,12 +588,12 @@ export default function ReservationsLayout() {
         </nav>
 
         <div className="flex min-w-0 flex-1 items-center justify-end gap-2">
-          <span className="hidden min-w-0 truncate text-[13px] text-gray-400 sm:block">
+          <span className="hidden min-w-0 truncate text-ui text-gray-400 sm:block">
             {me?.displayName}
           </span>
           <button
             type="button"
-            className="pos-icon-btn hover:!bg-rose-500/12 hover:!text-rose-300"
+            className="pos-icon-btn hover:!bg-danger-soft hover:!text-danger"
             onClick={signOut}
             title={t('reservations.signOut')}
             aria-label={t('reservations.signOut')}
@@ -609,7 +612,7 @@ export default function ReservationsLayout() {
             <button
               type="button"
               onClick={() => goRelativeDays(-1)}
-              className="flex items-center justify-center px-2 text-gray-400 transition-colors hover:bg-white/6 hover:text-gray-100"
+              className="flex items-center justify-center px-2 text-gray-400 transition-colors hover:bg-[var(--pos-hover)] hover:text-[color:var(--pos-fg)]"
               style={{ height: 'var(--pos-control-h)', minHeight: 0 }}
               title={t('reservations.previousDay')}
               aria-label={t('reservations.previousDay')}
@@ -625,13 +628,13 @@ export default function ReservationsLayout() {
                 const [y, m, d] = v.split('-').map(Number);
                 setDate(new Date(y, m - 1, d));
               }}
-              className="cursor-pointer border-x border-white/12 bg-transparent px-2.5 text-[13px] text-gray-100 tabular focus:outline-none"
+              className="cursor-pointer border-x border-white/12 bg-transparent px-2.5 text-ui text-gray-100 tabular focus:outline-none"
               style={{ height: 'var(--pos-control-h)', minHeight: 0 }}
             />
             <button
               type="button"
               onClick={() => goRelativeDays(1)}
-              className="flex items-center justify-center px-2 text-gray-400 transition-colors hover:bg-white/6 hover:text-gray-100"
+              className="flex items-center justify-center px-2 text-gray-400 transition-colors hover:bg-[var(--pos-hover)] hover:text-[color:var(--pos-fg)]"
               style={{ height: 'var(--pos-control-h)', minHeight: 0 }}
               title={t('reservations.nextDay')}
               aria-label={t('reservations.nextDay')}

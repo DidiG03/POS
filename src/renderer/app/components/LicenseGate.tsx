@@ -456,7 +456,7 @@ export default function LicenseGate({
           {view !== 'welcome' ? (
             <button
               type="button"
-              className="inline-flex min-h-11 items-center gap-1.5 text-[13px] text-gray-400 hover:text-gray-100"
+              className="inline-flex min-h-11 items-center gap-1.5 text-ui text-gray-400 hover:text-gray-100"
               onClick={goBack}
             >
               <IconArrowLeft className="size-4" />
@@ -468,7 +468,7 @@ export default function LicenseGate({
           <DevEditionSwitch allowed={Boolean(status.devEditionSwitch)} />
 
           {billingMissing ? (
-            <div className="rounded-md border border-amber-700/50 bg-amber-900/20 px-3 py-2 text-[13px] text-amber-200">
+            <div className="rounded-md border border-warning-line bg-warning-soft px-3 py-2 text-ui text-warning">
               {status.message || t('license.billingMissing')}
             </div>
           ) : null}
@@ -557,7 +557,7 @@ function Welcome({
   return (
     <>
       <div>
-        <div className="text-[18px] font-semibold tracking-tight sm:text-lg">
+        <div className="text-lg font-semibold tracking-tight sm:text-lg">
           {t('license.welcomeTitle')}
         </div>
         <div className="mt-1 text-sm text-gray-400">
@@ -591,7 +591,7 @@ function RegisterDetails({
   return (
     <>
       <div>
-        <div className="text-[18px] font-semibold tracking-tight sm:text-lg">
+        <div className="text-lg font-semibold tracking-tight sm:text-lg">
           {t('license.registerTitle')}
         </div>
         <div className="mt-1 text-sm text-gray-400">
@@ -662,7 +662,7 @@ function BusinessChoice({
   return (
     <>
       <div>
-        <div className="text-[18px] font-semibold tracking-tight sm:text-lg">
+        <div className="text-lg font-semibold tracking-tight sm:text-lg">
           {t('license.businessTitle')}
         </div>
         <div className="mt-1 text-sm text-gray-400">
@@ -718,19 +718,17 @@ function EditionCard({
         selected
           ? 'border-[var(--pos-accent)] bg-[color-mix(in_srgb,var(--pos-accent)_16%,transparent)]'
           : invalid
-            ? 'border-rose-500/60 hover:border-rose-400/80'
+            ? 'border-danger-line hover:border-danger-line'
             : 'border-white/10 hover:border-white/25',
       )}
     >
-      <div className="text-[14px] font-semibold text-gray-50">{title}</div>
+      <div className="text-sm font-semibold text-gray-50">{title}</div>
       {price ? (
-        <div className="mt-0.5 text-[15px] font-semibold tabular-nums text-gray-50">
+        <div className="mt-0.5 text-md font-semibold tabular-nums text-gray-50">
           {price}
         </div>
       ) : null}
-      <div className="mt-0.5 text-[12px] leading-snug text-gray-400">
-        {hint}
-      </div>
+      <div className="mt-0.5 text-xs leading-snug text-gray-400">{hint}</div>
     </button>
   );
 }
@@ -764,7 +762,7 @@ function ConfirmPay({
   return (
     <>
       <div>
-        <div className="text-[18px] font-semibold tracking-tight sm:text-lg">
+        <div className="text-lg font-semibold tracking-tight sm:text-lg">
           {t('license.confirmTitle')}
         </div>
         <div className="mt-1 text-sm text-gray-400">
@@ -818,7 +816,7 @@ function LoginKeyForm({
   return (
     <>
       <div>
-        <div className="text-[18px] font-semibold tracking-tight sm:text-lg">
+        <div className="text-lg font-semibold tracking-tight sm:text-lg">
           {t('license.loginTitle')}
         </div>
         <div className="mt-1 text-sm text-gray-400">
@@ -845,7 +843,7 @@ function LoginKeyForm({
       </Button>
       <button
         type="button"
-        className="w-full text-center text-[13px] text-gray-400 underline underline-offset-2 hover:text-gray-100"
+        className="w-full text-center text-ui text-gray-400 underline underline-offset-2 hover:text-gray-100"
         onClick={onForgot}
       >
         {t('license.forgotKey')}
@@ -884,7 +882,7 @@ function ForgotKeyForm({
   return (
     <>
       <div>
-        <div className="text-[18px] font-semibold tracking-tight sm:text-lg">
+        <div className="text-lg font-semibold tracking-tight sm:text-lg">
           {t('license.forgotTitle')}
         </div>
         <div className="mt-1 text-sm text-gray-400">
@@ -932,10 +930,7 @@ function GateInput({
       <Input
         id={id}
         invalid={Boolean(error)}
-        className={cn(
-          'w-full min-w-0 text-[16px] sm:text-[13px]',
-          inputClassName,
-        )}
+        className={cn('w-full min-w-0 text-base sm:text-ui', inputClassName)}
         {...rest}
       />
     </Field>

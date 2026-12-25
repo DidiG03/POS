@@ -28,3 +28,23 @@ export function newIdempotencyKey(): string {
   // one device's queue is negligible at this scale.
   return `${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
 }
+
+/**
+ * Keys for an action people repeat when they got no clear answer: the same
+ * intent keeps its key until it is `done`, another one gets its own.
+ */
+export function keyPerIntent(): {
+  keyFor: (intent: string) => string;
+  done: () => void;
+} {
+  let open: { intent: string; key: string } | null = null;
+  return {
+    keyFor(intent) {
+      if (open?.intent !== intent) open = { intent, key: newIdempotencyKey() };
+      return open.key;
+    },
+    done() {
+      open = null;
+    },
+  };
+}

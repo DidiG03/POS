@@ -2,8 +2,12 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import './styles/index.css';
 import { initMobileShell } from './utils/mobileShell';
-import i18n, { ensureLocaleResources } from './i18n/config';
-import { readStoredPosUiLang, writeStoredPosUiLang } from './i18n/locale';
+import i18n, { ensureLocaleResources, keepLoadingLocale } from './i18n/config';
+import {
+  readStoredPosUiLang,
+  wantsLongLocale,
+  writeStoredPosUiLang,
+} from './i18n/locale';
 import { bootPosUiTheme } from './theme';
 import { BootRoot } from './app/BootRoot';
 import { installPosReadCache } from './utils/posReadCache';
@@ -66,9 +70,32 @@ async function startRenderer() {
     }
 
     const lng = readStoredPosUiLang();
-    await ensureLocaleResources(lng);
-    if (i18n.language !== lng) await i18n.changeLanguage(lng);
-    writeStoredPosUiLang(lng);
+    // A language file that does not download must not stop the rest of the
+    // start: the unsent order still has to come back.
+    try {
+      await ensureLocaleResources(lng);
+    } catch (e) {
+      bootTrace('renderer:locale-failed');
+      console.error(e);
+      keepLoadingLocale(lng);
+    }
+    if (wantsLongLocale()) {
+      await ensureLocaleResources('sq');
+      const { padMessages } = await import('./i18n/longLocale');
+      const bundle = i18n.getResourceBundle('sq', 'translation');
+      i18n.addResourceBundle(
+        'qps',
+        'translation',
+        padMessages(bundle),
+        true,
+        true,
+      );
+      await i18n.changeLanguage('qps');
+      document.documentElement.lang = 'sq';
+    } else {
+      if (i18n.language !== lng) await i18n.changeLanguage(lng);
+      writeStoredPosUiLang(lng);
+    }
 
     installPosReadCache();
     installCompanionUpdaterBridge();

@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import en from '../../renderer/locales/en/translation.json';
+import sq from '../../renderer/locales/sq/translation.json';
 import { healthWarningsToNotify, tillHealthWarnings } from './tillHealth';
 
 const now = Date.parse('2026-11-14T12:00:00Z');
@@ -75,6 +77,34 @@ describe('tillHealthWarnings', () => {
       })[0].message,
     ).toContain('5 minutes slow');
   });
+});
+
+it('can be shown in every language, with nothing left to fill in', () => {
+  const warnings = [0.2, 1.5].flatMap((free, i) =>
+    tillHealthWarnings({
+      nowMs: now,
+      freeBytes: free * GB,
+      savedElsewhereAt: i ? daysAgo(9) : null,
+      clockOffsetMs: (i ? -5 : 5) * 60_000,
+      fiscalReviews: i + 1,
+      olderClients: [{ version: '0.2.113', devices: i + 1 }],
+    }),
+  );
+  expect(warnings).toHaveLength(10);
+  for (const w of warnings) {
+    const count = Number(w.messageParams?.count);
+    const name = String(w.messageKey).replace('tillHealth.', '');
+    for (const texts of [en.tillHealth, sq.tillHealth] as Array<
+      Record<string, string>
+    >) {
+      const text =
+        texts[name] ?? texts[`${name}_${count === 1 ? 'one' : 'other'}`];
+      const filled = String(text).replace(/\{\{(\w+)\}\}/g, (_, param) =>
+        String(w.messageParams?.[param]),
+      );
+      expect(filled).not.toMatch(/undefined/);
+    }
+  }
 });
 
 describe('healthWarningsToNotify', () => {

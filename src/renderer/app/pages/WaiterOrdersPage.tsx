@@ -6,8 +6,8 @@ import {
   kdsTimerUrgencyFromIso,
   kdsTimerUrgencyTextClass,
 } from '@shared/kdsTimerUrgency';
-import { EmptyState, cn } from '../../components/ui';
-import { PageSpinner } from '../../components/PageSpinner';
+import { EmptyState, SkeletonList, cn } from '../../components/ui';
+import { peekTabSnapshot, putTabSnapshot } from '../../utils/tabSnapshot';
 import { isSseHealthy, pollIntervalMs } from '../../utils/netQuality';
 import { reportAppError } from '../../utils/reportAppError';
 import { IconCheck, IconFlame } from '../../components/icons';
@@ -61,7 +61,7 @@ function CookingIcon({ label }: { label: string }) {
       role="img"
       aria-label={label}
       title={label}
-      className="mr-1.5 inline-flex align-[-0.12em] text-amber-500"
+      className="mr-1.5 inline-flex align-[-0.12em] text-warning"
     >
       <IconFlame className="h-[0.9em] w-[0.9em]" />
     </span>
@@ -74,7 +74,7 @@ function ReadyIcon({ label }: { label: string }) {
       role="img"
       aria-label={label}
       title={label}
-      className="mr-1.5 inline-flex align-[-0.15em] text-emerald-500"
+      className="mr-1.5 inline-flex align-[-0.15em] text-success"
     >
       <IconCheck className="h-[0.95em] w-[0.95em]" />
     </span>
@@ -83,11 +83,9 @@ function ReadyIcon({ label }: { label: string }) {
 
 const OrderCard = memo(function OrderCard({
   order,
-  index,
   clockMs,
 }: {
   order: KdsFloorOrder;
-  index: number;
   clockMs: number;
 }) {
   const { t } = useTranslation();
@@ -104,20 +102,14 @@ const OrderCard = memo(function OrderCard({
         urgency ? kdsTimerUrgencyCardAccent(urgency) : '',
       )}
     >
-      <div
-        className="absolute top-2 right-2 text-[10px] font-semibold opacity-40 tabular-nums"
-        aria-hidden
-      >
-        {index + 1}
-      </div>
-      <div className="mb-2 flex items-baseline justify-between gap-3 pr-6">
+      <div className="mb-2 flex items-baseline justify-between gap-3">
         <div className="min-w-0 truncate text-lg font-bold leading-tight">
           {table}
         </div>
         {timeLabel ? (
           <span
             className={cn(
-              'shrink-0 font-mono text-sm tabular-nums font-semibold',
+              'shrink-0 text-sm tabular-nums font-semibold',
               urgency ? kdsTimerUrgencyTextClass(urgency) : 'opacity-70',
             )}
           >
@@ -138,9 +130,7 @@ const OrderCard = memo(function OrderCard({
               <div
                 className={cn(
                   'min-w-0 break-words font-semibold',
-                  ready
-                    ? 'text-emerald-300'
-                    : 'italic text-[color:var(--pos-fg-muted)]',
+                  ready ? 'text-success' : 'text-[color:var(--pos-fg)]',
                 )}
               >
                 <span>
@@ -152,9 +142,9 @@ const OrderCard = memo(function OrderCard({
                   {item.name}
                 </span>
                 {item.note ? (
-                  <div className="mt-0.5 flex items-start gap-1.5 pl-4 text-[15px] font-light not-italic leading-snug text-[color:var(--pos-fg-muted)]">
+                  <div className="mt-0.5 flex items-start gap-1.5 pl-4 text-md font-light leading-snug text-[color:var(--pos-fg-muted)]">
                     <span
-                      className="font-bold leading-none text-amber-400"
+                      className="font-bold leading-none text-warning"
                       aria-hidden
                     >
                       ↳
@@ -164,7 +154,7 @@ const OrderCard = memo(function OrderCard({
                 ) : null}
               </div>
               <div className="shrink-0 font-bold tabular-nums">
-                {Number(item.qty || 1)}x
+                {Number(item.qty || 1)}×
               </div>
             </div>
           );
@@ -177,10 +167,18 @@ const OrderCard = memo(function OrderCard({
 export default function WaiterOrdersPage() {
   const { t } = useTranslation();
   const waiterUserId = useSessionStore((s) => s.user?.id);
-  const [orders, setOrders] = useState<KdsFloorOrder[]>([]);
-  const [loading, setLoading] = useState(true);
+  // Back on this tab: start from what it showed last time, no skeleton.
+  const snapKey = `orders:${waiterUserId ?? 0}`;
+  const [orders, setOrders] = useState<KdsFloorOrder[]>(
+    () => peekTabSnapshot<KdsFloorOrder[]>(snapKey) ?? [],
+  );
+  const [loading, setLoading] = useState(
+    () => peekTabSnapshot(snapKey) === undefined,
+  );
   const [clockMs, setClockMs] = useState(() => Date.now());
   const fingerprintRef = useRef('');
+  // Fade in only when the list arrives after a wait, not from memory.
+  const waitedRef = useRef(loading);
 
   useEffect(() => {
     if (orders.length === 0) return;
@@ -206,6 +204,7 @@ export default function WaiterOrdersPage() {
         if (!alive) return;
         const next = Array.isArray(rows) ? rows : [];
         const fp = ordersFingerprint(next);
+        putTabSnapshot(`orders:${waiterUserId ?? 0}`, next);
         if (fp !== fingerprintRef.current) {
           fingerprintRef.current = fp;
           setOrders(next);
@@ -266,16 +265,30 @@ export default function WaiterOrdersPage() {
   }, [t, waiterUserId]);
 
   if (loading && orders.length === 0) {
-    return <PageSpinner message={t('waiterOrders.loading')} />;
+    // Title in place while the first list loads, so it does not jump.
+    return (
+      <div className="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden">
+        <div className="pos-page-head">
+          <h2>{t('waiterOrders.title')}</h2>
+        </div>
+        <SkeletonList rows={3} label={t('waiterOrders.loading')} />
+      </div>
+    );
   }
 
   return (
-    <div className="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden">
-      <div className="mb-3 flex shrink-0 items-center justify-between gap-2">
-        <h2 className="text-lg font-semibold tracking-tight">
-          {t('waiterOrders.title')}
-        </h2>
-        <div className="text-xs opacity-70">{orders.length}</div>
+    <div
+      className={`flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden${
+        waitedRef.current ? ' pos-reveal' : ''
+      }`}
+    >
+      <div className="pos-page-head">
+        <h2>{t('waiterOrders.title')}</h2>
+        {orders.length ? (
+          <span className="rounded-full bg-[color:var(--pos-surface-2)] px-2 py-0.5 text-xs font-semibold tabular-nums text-[color:var(--pos-fg-muted)]">
+            {orders.length}
+          </span>
+        ) : null}
       </div>
 
       <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain">
@@ -286,13 +299,8 @@ export default function WaiterOrdersPage() {
           />
         ) : (
           <div className="grid w-full grid-cols-1 gap-3 min-[520px]:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-            {orders.map((order, index) => (
-              <OrderCard
-                key={order.ticketId}
-                order={order}
-                index={index}
-                clockMs={clockMs}
-              />
+            {orders.map((order) => (
+              <OrderCard key={order.ticketId} order={order} clockMs={clockMs} />
             ))}
           </div>
         )}

@@ -17,6 +17,8 @@ export type AppMenuTemplateOpts = {
   onOpenLogs?: () => void;
   /** The till only: copy a checked backup to a folder or USB stick. */
   onSaveBackup?: () => void;
+  /** The till only: copy a backup from there in among the till's own. */
+  onAddBackup?: () => void;
 };
 
 export function updateMenuLabel(opts: {
@@ -85,8 +87,18 @@ export function buildAppMenuTemplate(
               label: 'Save Backup To…',
               click: () => opts.onSaveBackup?.(),
             } as MenuItemConstructorOptions,
-            { type: 'separator' as const },
           ]
+        : []),
+      ...(opts.onAddBackup
+        ? [
+            {
+              label: 'Add Backup From…',
+              click: () => opts.onAddBackup?.(),
+            } as MenuItemConstructorOptions,
+          ]
+        : []),
+      ...(opts.onSaveBackup || opts.onAddBackup
+        ? [{ type: 'separator' as const }]
         : []),
       ...(opts.platform === 'darwin'
         ? []

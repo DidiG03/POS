@@ -1036,7 +1036,9 @@ const dispatchers: Record<
   },
 
   'tickets.print': async (a) => {
-    assertPrintAccepted(await window.api.tickets.print(a));
+    const r = await window.api.tickets.print(a);
+    assertPrintAccepted(r);
+    return r;
   },
 };
 

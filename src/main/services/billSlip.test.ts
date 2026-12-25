@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
 const sitting = vi.hoisted(() => ({ current: null as any }));
@@ -5,10 +7,15 @@ vi.mock('./tableSession', () => ({
   findLatestTicketLogForCurrentSession: async () => sitting.current,
 }));
 vi.mock('@db/client', () => ({ prisma: {} }));
+const venue = vi.hoisted(() => ({ settings: {} as any }));
+vi.mock('./core', () => ({
+  coreServices: { readSettings: async () => venue.settings },
+}));
 
+import { receiptFigures } from '@shared/receiptFigures';
 import {
-  billSlipAmount,
   billSlipLines,
+  billSlipMeta,
   checkBillSlip,
   slipKindOf,
 } from './billSlip';
@@ -35,7 +42,6 @@ describe('billSlipLines', () => {
       null,
     );
     expect(out.map((l) => l.name)).toEqual(['Espresso', 'Water']);
-    expect(billSlipAmount(out)).toBe(5);
   });
 
   it('prints one seat when asked', () => {
@@ -55,6 +61,58 @@ describe('billSlipLines', () => {
     expect(
       billSlipLines(bill as any, [{ lineId: 'zz', name: 'X' }], null),
     ).toHaveLength(2);
+  });
+});
+
+describe('billSlipMeta', () => {
+  const lines = billSlipLines(bill as any, [], null);
+  const printed = (meta: unknown) =>
+    receiptFigures(lines, meta as any, { vatEnabled: true, defaultVatRate: 0 });
+
+  it('takes no amount from the device', () => {
+    for (const asked of [
+      // The floor's "Print bill" sends a total of 0, and 0 was printed.
+      { kind: 'RECEIPT', total: 0, totalAfter: 0, totalBefore: 0 },
+      { totalAfter: 900, discountType: 'AMOUNT', discountAmount: 3 },
+      { serviceChargeAmount: 50, serviceChargeMode: 'AMOUNT' },
+      { hidePrices: true, fiscalNivf: 'made up', method: 'CASH' },
+      null,
+    ]) {
+      const meta = billSlipMeta(asked, lines);
+      expect(meta).toEqual({ kind: 'TICKET', totalAfter: 5 });
+      expect(printed(meta)).toMatchObject({
+        total: 5,
+        service: 0,
+        discount: 0,
+      });
+    }
+  });
+
+  it('keeps who asked and whose seat it is', () => {
+    expect(
+      billSlipMeta({ userId: 7, seatLabel: 'Seat 2' }, lines),
+    ).toMatchObject({ userId: 7, seatLabel: 'Seat 2' });
+  });
+
+  it('shows the service charge the payment will add', () => {
+    const percent = billSlipMeta(null, lines, {
+      enabled: true,
+      mode: 'PERCENT',
+      value: 10,
+    });
+    expect(percent).toMatchObject({
+      serviceChargeAmount: 0.5,
+      serviceChargeMode: 'PERCENT',
+      serviceChargeValue: 10,
+      totalAfter: 5.5,
+    });
+    expect(printed(percent)).toMatchObject({ service: 0.5, total: 5.5 });
+    expect(
+      billSlipMeta(null, lines, { enabled: true, mode: 'AMOUNT', value: 2 }),
+    ).toMatchObject({ serviceChargeAmount: 2, totalAfter: 7 });
+    expect(
+      billSlipMeta(null, lines, { enabled: false, mode: 'AMOUNT', value: 2 }),
+    ).toEqual({ kind: 'TICKET', totalAfter: 5 });
   });
 });
 
@@ -96,6 +154,26 @@ describe('checkBillSlip', () => {
     expect(r).toMatchObject({ kind: 'print', amount: 6 });
   });
 
+  it('prints every bill as a bill, so none can pass for a receipt', async () => {
+    // The floor and Reports ask for `RECEIPT`, a seat's bill for no kind.
+    // Printed under those, it lacked "BILL - NOT A FISCAL RECEIPT".
+    sitting.current = { id: 1, itemsJson: bill } as any;
+    for (const meta of [{ kind: 'RECEIPT' }, { seatLabel: 'Seat 2' }, null]) {
+      const r = await checkBillSlip({
+        area: 'A',
+        tableLabel: '1',
+        meta,
+        items: [],
+      });
+      expect(r).toMatchObject({ kind: 'print', meta: { kind: 'TICKET' } });
+    }
+    // Both ways in (the till's window and phones) print what was checked.
+    for (const file of ['../index.ts', '../api.ts']) {
+      const source = readFileSync(join(__dirname, file), 'utf8');
+      expect(source, file).toMatch(/meta(: | = )bill\.meta/);
+    }
+  });
+
   it('refuses a bill for a table with nothing on it', async () => {
     sitting.current = null;
     const r = await checkBillSlip({
@@ -120,5 +198,22 @@ describe('checkBillSlip', () => {
       expect(r.items.map((l) => l.name)).toEqual(['Espresso', 'Water']);
       expect(r.amount).toBe(5);
     }
+  });
+
+  it('charges on paper what the venue will charge', async () => {
+    sitting.current = { id: 5, itemsJson: bill };
+    venue.settings = {
+      preferences: {
+        serviceCharge: { enabled: true, mode: 'PERCENT', value: 10 },
+      },
+    };
+    const r = await checkBillSlip({
+      area: 'A',
+      tableLabel: '1',
+      meta: { totalAfter: 1 },
+      items: [],
+    });
+    venue.settings = {};
+    expect(r).toMatchObject({ amount: 5.5, meta: { totalAfter: 5.5 } });
   });
 });

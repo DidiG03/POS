@@ -311,18 +311,6 @@ export async function countBillEventsBetween(
   });
 }
 
-/** How many events of these kinds one person made since `since`. */
-export async function countBillEventsBy(
-  actorUserId: number,
-  kinds: BillEventKind[],
-  since: Date,
-  deps?: BillEventDeps,
-): Promise<number> {
-  return database(deps).billEvent.count({
-    where: { actorUserId, kind: { in: kinds }, createdAt: { gte: since } },
-  });
-}
-
 const EPS = 0.005;
 
 /**

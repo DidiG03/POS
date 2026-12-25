@@ -8,6 +8,7 @@ export const TABLE_ALREADY_PAID = 'TABLE_ALREADY_PAID';
 export type PrintTicketOk = {
   ok: true;
   printed: boolean;
+  /** Not printed yet, but waiting for the printer: it prints by itself. */
   queued?: boolean;
   tableClosed?: boolean;
   /** Invoice not yet at CIS; host will transmit (48h window). */
@@ -163,18 +164,18 @@ export async function closeTableAfterIdempotentPayment(
     if (opts?.lockHeld) await close();
     else await withPaymentLock(area, label, close);
   }
-  return paymentPrintAccepted(true, isPay && closeTable);
+  return paymentPrintAccepted({ ok: true }, isPay && closeTable);
 }
 
 export function paymentPrintAccepted(
-  printed: boolean,
+  receipt: { ok: boolean; willRetry?: boolean },
   tableClosed = true,
   fiscal?: { fiscalPending?: boolean; fiscalMessage?: string },
 ): PrintTicketOk {
   return {
     ok: true,
-    printed,
-    queued: !printed,
+    printed: receipt.ok,
+    queued: !receipt.ok && receipt.willRetry === true,
     tableClosed,
     ...(fiscal?.fiscalPending
       ? {
@@ -239,7 +240,7 @@ export async function answerRecordedRequest(
     const paidAt = new Date(existing?.createdAt as any).getTime();
     if (openedAt && Number.isFinite(paidAt) && openedAt.getTime() > paidAt) {
       // A new party sat down after this payment: leave their table alone.
-      return paymentPrintAccepted(true, false);
+      return paymentPrintAccepted({ ok: true }, false);
     }
   }
   return closeTableAfterIdempotentPayment(area, label, kind, closes, opts);

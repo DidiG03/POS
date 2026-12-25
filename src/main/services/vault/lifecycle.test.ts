@@ -2,10 +2,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '@libsql/client';
 import { disconnectPrisma, isSqliteLocked } from '@db/client';
 import {
+  ackPendingRecoveryKey,
+  getVaultStatus,
   lockVaultForTests,
   setupVaultWithOs,
   tryUnlockWithOs,
@@ -14,7 +16,18 @@ import {
 } from './lifecycle';
 import { recoveryKeyToBytes, unwrapKey, wrapKey } from './crypto';
 import { setOsVaultCryptoForTests, type OsVaultCrypto } from './osUnlock';
-import { looksLikeSqliteCiphertext } from './sqliteCipher';
+import {
+  encryptPlaintextSqlite,
+  looksLikeSqliteCiphertext,
+} from './sqliteCipher';
+
+vi.mock('./sqliteCipher', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./sqliteCipher')>();
+  return {
+    ...actual,
+    encryptPlaintextSqlite: vi.fn(actual.encryptPlaintextSqlite),
+  };
+});
 
 const FAST = { t: 1, m: 16, p: 1 };
 const dirs: string[] = [];
@@ -259,6 +272,48 @@ describe('setupVaultWithOs / unlockVault', () => {
     expect(b).toEqual({ ok: true });
   });
 
+  it('keeps the original ledger when the encrypted copy lost a row', async () => {
+    useOs();
+    const dir = tmpDir();
+    const dbFile = path.join(dir, 'pos.db');
+    const src = createClient({ url: `file:${dbFile}` });
+    await src.execute(
+      'CREATE TABLE "User" (id INTEGER PRIMARY KEY, displayName TEXT)',
+    );
+    await src.execute(
+      `INSERT INTO "User" (displayName) VALUES ('Ada'), ('Ben')`,
+    );
+    await src.close();
+    const encrypt = vi.mocked(encryptPlaintextSqlite);
+    const really = encrypt.getMockImplementation()!;
+    encrypt.mockImplementationOnce(async (opts) => {
+      await really(opts);
+      const copy = createClient({
+        url: `file:${opts.destFile}`,
+        encryptionKey: opts.encryptionKey,
+      });
+      await copy.execute('DELETE FROM "User" WHERE id = 2');
+      await copy.close();
+    });
+
+    const setup = await setupVaultWithOs({
+      userData: dir,
+      dbFile,
+      kdf: FAST,
+      openPrisma: false,
+    });
+
+    expect(setup).toMatchObject({ ok: false, error: 'unlock_failed' });
+    expect(fs.readdirSync(dir).filter((f) => f.endsWith('-new'))).toEqual([]);
+    const original = createClient({ url: `file:${dbFile}` });
+    const users = await original.execute('SELECT displayName FROM "User"');
+    await original.close();
+    expect(users.rows).toEqual([
+      { displayName: 'Ada' },
+      { displayName: 'Ben' },
+    ]);
+  });
+
   it('does not keep vault.json when the database cannot be encrypted', async () => {
     useOs();
     const dir = tmpDir();
@@ -370,6 +425,45 @@ describe('setupVaultWithOs / unlockVault', () => {
     expect(setup.ok).toBe(true);
     expect(fs.existsSync(path.join(dir, 'vault.pending.json'))).toBe(false);
     expect(looksLikeSqliteCiphertext(dbFile)).toBe(true);
+  });
+
+  it('shows the recovery key again after a restart until it is confirmed', async () => {
+    useOs();
+    const dir = tmpDir();
+    const dbFile = path.join(dir, 'pos.db');
+    const till = { userData: dir, dbFile };
+    const setup = await setupVaultWithOs({
+      ...till,
+      kdf: FAST,
+      openPrisma: false,
+    });
+    expect(setup.ok && setup.recoveryKey).toBeTruthy();
+    const recoveryKey = (setup as { recoveryKey: string }).recoveryKey;
+    const saved = () => fs.readFileSync(path.join(dir, 'vault.json'), 'utf8');
+    expect(saved()).not.toContain(recoveryKey);
+
+    // Power cut on the recovery key screen, twice.
+    for (let cut = 0; cut < 2; cut++) {
+      lockVaultForTests();
+      expect(getVaultStatus(till).recoveryKey).toBeUndefined();
+      expect(await tryUnlockWithOs({ ...till, openPrisma: false })).toBe(true);
+      expect(getVaultStatus(till)).toMatchObject({
+        state: 'open',
+        recoveryKey,
+      });
+    }
+
+    ackPendingRecoveryKey(dir);
+    expect(getVaultStatus(till).recoveryKey).toBeUndefined();
+    lockVaultForTests();
+    expect(await tryUnlockWithOs({ ...till, openPrisma: false })).toBe(true);
+    expect(getVaultStatus(till).recoveryKey).toBeUndefined();
+    expect(JSON.parse(saved())).not.toHaveProperty('unsavedRecovery');
+    // Confirming did not touch the keys themselves.
+    lockVaultForTests();
+    expect(
+      await unlockVault(recoveryKey, { ...till, openPrisma: false }),
+    ).toEqual({ ok: true });
   });
 
   it('does not rewrite an up-to-date vault.json on every start', async () => {

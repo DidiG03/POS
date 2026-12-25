@@ -219,10 +219,3 @@ export function defaultDeviceName(): string {
   if (/Windows/i.test(ua)) return 'Windows PC';
   return 'Admin device';
 }
-
-/** "16.12.2026, 14:19": 24-hour, no seconds, same order in every locale. */
-export function formatShortDateTime(d: Date): string {
-  if (!(d instanceof Date) || Number.isNaN(d.getTime())) return '';
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()}, ${p(d.getHours())}:${p(d.getMinutes())}`;
-}

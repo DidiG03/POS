@@ -12,6 +12,7 @@
  * since the last thing that happened at the table. A table idle longer
  * than the venue's limit is highlighted.
  */
+import { TABLE_LOOK, toneFill } from './statusLook';
 
 export type TableFloorState =
   | 'free'
@@ -20,6 +21,16 @@ export type TableFloorState =
   | 'served'
   | 'billRequested'
   | 'paid';
+
+/** The order states are listed in, e.g. in the floor legend. */
+export const TABLE_FLOOR_STATE_ORDER: readonly TableFloorState[] = [
+  'free',
+  'seated',
+  'ordered',
+  'served',
+  'billRequested',
+  'paid',
+];
 
 export interface FloorThresholds {
   /** Minutes without anything happening before an open table is flagged. */
@@ -116,18 +127,19 @@ export function formatTableTimer(minutes: number | null): string {
   return `${h}h${String(minutes % 60).padStart(2, '0')}`;
 }
 
-/** Colour class, icon and legend word key per state. */
+/** Colour class and icon per state (see statusLook.ts for the words). */
 export const TABLE_STATE_LOOK: Record<
   TableFloorState,
   { cls: string; icon: string }
-> = {
-  free: { cls: '', icon: '' },
-  seated: { cls: 'bg-sky-700', icon: '◌' },
-  ordered: { cls: 'bg-amber-600', icon: '◐' },
-  served: { cls: 'bg-emerald-700', icon: '●' },
-  billRequested: { cls: 'bg-violet-700', icon: '€' },
-  paid: {
-    cls: 'bg-zinc-600 outline-dashed outline-2 outline-offset-2 outline-zinc-200',
-    icon: '✓',
-  },
-};
+> = Object.fromEntries(
+  (Object.keys(TABLE_LOOK) as TableFloorState[]).map((state) => {
+    const look = TABLE_LOOK[state];
+    const cls =
+      state === 'free'
+        ? ''
+        : state === 'paid'
+          ? `${toneFill(look.tone)} outline-dashed outline-2 outline-offset-2 outline-gray-200`
+          : toneFill(look.tone);
+    return [state, { cls, icon: look.icon }];
+  }),
+) as Record<TableFloorState, { cls: string; icon: string }>;

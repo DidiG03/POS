@@ -13,7 +13,7 @@ const api = fs.readFileSync(path.join(__dirname, 'api.ts'), 'utf8');
 function outerCatch(): string {
   const start = api.indexOf("return send(res, 404, 'not found', corsOrigin);");
   expect(start).toBeGreaterThan(0);
-  const end = api.indexOf('const server = http.createServer(handler);', start);
+  const end = api.indexOf('const server = http.createServer(', start);
   expect(end).toBeGreaterThan(start);
   return api.slice(start, end);
 }

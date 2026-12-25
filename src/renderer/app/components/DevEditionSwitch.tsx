@@ -12,7 +12,7 @@ export function DevEditionSwitch({ allowed }: { allowed: boolean }) {
 
   return (
     <div className="space-y-1.5">
-      <div className="text-[11px] font-medium uppercase tracking-wide text-amber-200/80">
+      <div className="text-2xs font-medium uppercase tracking-wide text-warning/80">
         {t('login.devEdition')}
       </div>
       <Segmented

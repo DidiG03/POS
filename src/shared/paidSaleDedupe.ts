@@ -40,9 +40,17 @@ function hasFiscalMarks(order: SettlementOrder): boolean {
   );
 }
 
+/** Of two rows for one settlement: the fiscalized one, else the first. */
+function isBetterRecord(a: SettlementOrder, b: SettlementOrder): boolean {
+  const fiscal = Number(hasFiscalMarks(a)) - Number(hasFiscalMarks(b));
+  return fiscal === 0 ? Number(a.id || 0) < Number(b.id || 0) : fiscal > 0;
+}
+
 /**
  * Drop reprint-spawned Orders and collapse accidental double-writes of the
- * same settlement (same waiter/table/time/total). Prefers the fiscalized row.
+ * same settlement (same waiter/table/time/total). What is left stays in the
+ * caller's order: re-sorted here by id, a waiter's newest-first sales came
+ * out oldest first, and the page Reports shows of them ended before today.
  */
 export function keepCanonicalPaidOrders<T extends SettlementOrder>(
   orders: T[],
@@ -50,19 +58,12 @@ export function keepCanonicalPaidOrders<T extends SettlementOrder>(
   const real = orders.filter(
     (o) => !isPaidSaleReprintMeta(o.payments?.[0]?.metaJson),
   );
-  const ranked = [...real].sort((a, b) => {
-    const af = hasFiscalMarks(a) ? 1 : 0;
-    const bf = hasFiscalMarks(b) ? 1 : 0;
-    if (bf !== af) return bf - af;
-    return Number(a.id || 0) - Number(b.id || 0);
-  });
-  const seen = new Set<string>();
-  const out: T[] = [];
-  for (const order of ranked) {
+  const best = new Map<string, T>();
+  for (const order of real) {
     const key = settlementKey(order);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(order);
+    const other = best.get(key);
+    if (!other || isBetterRecord(order, other)) best.set(key, order);
   }
-  return out;
+  const kept = new Set(best.values());
+  return real.filter((order) => kept.has(order));
 }

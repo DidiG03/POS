@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  foldNotificationsByDay,
   groupNotifications,
   notificationHref,
   notificationWhere,
@@ -7,6 +8,33 @@ import {
 } from './notificationDisplay';
 
 describe('parseNotification', () => {
+  it('reads printer notifications the till writes in English', () => {
+    const failed = parseNotification(
+      'The Bar printer could not print the order for Salla T6. Tell the kitchen, or reprint it from Printer jobs.',
+    );
+    expect(failed.titleKey).toBe('inbox.printFailedTitle');
+    expect(failed.summaryParams).toEqual({ where: 'Salla T6' });
+    const queued = parseNotification(
+      'A kitchen printer is offline: the order for Salla T6 has not printed yet. It will print when the printer is back.',
+    );
+    expect(queued.titleKey).toBe('inbox.printQueuedTitle');
+    expect(queued.summaryParams).toEqual({ where: 'Salla T6' });
+    const paper = parseNotification(
+      'Printer is out of paper. Please reload paper and try again. (3 print jobs failed)',
+    );
+    expect(paper.titleKey).toBe('inbox.printerProblemTitle');
+    expect(paper.summaryKey).toBe('printer.error.PAPER_OUT');
+  });
+
+  it('reads the phone manager-PIN lockout', () => {
+    const p = parseNotification(
+      'Manager PIN approvals from phones are paused for 15 minutes after 10 wrong PINs. Approvals at the till still work.',
+      'SECURITY',
+    );
+    expect(p.titleKey).toBe('inbox.pinPausedTitle');
+    expect(p.summaryParams).toEqual({ minutes: '15', count: '10' });
+  });
+
   it('turns a fiscal cancel dump into a short card with the table and error tucked away', () => {
     const parsed = parseNotification(
       'Corrective fiscal invoice required for Salla Table T7: Cancellation invoice required: per qef (-1400) · Cancellation was not filed: easyPos refused the payload (HTTP 400): Unknown fields found, please remove them: correctiveInvoice.type:CANCELLATION. · NIVF 6d23 · NSLF 82A8 · docId edd9bb46 · Issue the correction in easyPos, then mark it done in Settings › Fiskalizimi.',
@@ -126,5 +154,69 @@ describe('groupNotifications', () => {
 describe('notificationWhere', () => {
   it('drops the word Table from the label', () => {
     expect(notificationWhere('void on Garden Table 12: x')).toBe('Garden 12');
+  });
+});
+
+describe('overdue table notification', () => {
+  it('reads the till message in the waiter language', () => {
+    const p = parseNotification(
+      'Table Salla T6 has been open for more than 12 hours with 900.00 ALL unpaid. Close it, take the payment, or void it with a reason. It will not be closed automatically.',
+    );
+    expect(p.titleKey).toBe('inbox.overdueTitle');
+    expect(p.summaryKey).toBe('inbox.overdueSummary');
+    expect(p.summaryParams).toMatchObject({
+      where: 'Salla T6',
+      hours: '12',
+      amount: '900 L',
+    });
+    expect(p.where).toBe('Salla T6');
+  });
+
+  it('handles a table with nothing unpaid', () => {
+    const p = parseNotification(
+      'Table Terasa 4 has been open for more than 12 hours with nothing unpaid. Close it.',
+    );
+    expect(p.summaryKey).toBe('inbox.overdueSummaryNothing');
+  });
+});
+
+describe('foldNotificationsByDay', () => {
+  const now = new Date(2026, 11, 16, 15, 0).getTime();
+  const at = (d: number, h: number) =>
+    new Date(2026, 11, d, h, 0).toISOString();
+  const failed = (where: string) =>
+    `Could not print the kitchen slip for ${where}. Reprint it from Printer jobs.`;
+
+  it('groups by day and folds repeats into one line with a count', () => {
+    const groups = foldNotificationsByDay(
+      [
+        { message: failed('Salla T6'), createdAt: at(16, 9), readAt: null },
+        { message: failed('Salla T6'), createdAt: at(16, 12), readAt: 'x' },
+        { message: failed('Salla T7'), createdAt: at(16, 11), readAt: 'x' },
+        { message: failed('Salla T6'), createdAt: at(15, 20), readAt: 'x' },
+        { message: failed('Salla T6'), createdAt: at(10, 20), readAt: 'x' },
+      ],
+      now,
+    );
+    expect(groups.map((g) => g.day)).toEqual(['today', 'yesterday', 'earlier']);
+    const today = groups[0].items;
+    expect(today).toHaveLength(2);
+    // Newest first; the T6 line stands for two and one of them is unread.
+    expect(today[0].row.createdAt).toBe(at(16, 12));
+    expect(today[0].count).toBe(2);
+    expect(today[0].unread).toBe(true);
+    expect(today[1].count).toBe(1);
+  });
+
+  it('keeps two failed invoices of one table apart', () => {
+    const cancel = (doc: string) =>
+      `Corrective fiscal invoice required for Salla Table T7: Cancellation invoice required: per qef (-1400) · Cancellation was not filed: easyPos refused the payload (HTTP 400). · docId ${doc}`;
+    const rows = ['edd9bb46', 'edd9bb46', 'aa11bb22'].map((doc, i) => ({
+      message: cancel(doc),
+      createdAt: at(16, 9 + i),
+      readAt: null,
+    }));
+    const [today] = foldNotificationsByDay(rows, now);
+    expect(today.items.map((x) => x.count)).toEqual([1, 2]);
   });
 });

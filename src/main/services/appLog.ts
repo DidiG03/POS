@@ -47,10 +47,6 @@ export function startAppLog(name: string): string | null {
   }
 }
 
-export function appLogPath(): string | null {
-  return current?.log.path ?? null;
-}
-
 /** Open the logs folder in Finder / Explorer. */
 export async function openAppLogFolder(): Promise<boolean> {
   const dir = current?.dir ?? logsDir();

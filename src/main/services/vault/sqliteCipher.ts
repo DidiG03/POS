@@ -50,55 +50,12 @@ function quoteIdent(name: string): string {
   return `"${String(name).replace(/"/g, '""')}"`;
 }
 
-const COPY_PAGE = 200;
-
-function bindValue(value: unknown): InValue {
-  if (value == null) return null;
-  if (value instanceof Date) return value;
-  // libSQL returns BLOBs as ArrayBuffer; JSON.stringify would turn them into "{}".
-  if (value instanceof ArrayBuffer) return new Uint8Array(value);
-  if (
-    typeof value === 'object' &&
-    !Buffer.isBuffer(value) &&
-    !(value instanceof Uint8Array)
-  ) {
-    return JSON.stringify(value);
-  }
-  return value as InValue;
-}
-
 async function closeQuietly(client: Client | null): Promise<void> {
   if (!client) return;
   try {
     client.close();
   } catch {
     // ignore
-  }
-}
-
-async function copyTablePaged(
-  src: Client,
-  dst: Client,
-  ident: string,
-): Promise<void> {
-  let offset = 0;
-  for (;;) {
-    const data = await src.execute(
-      `SELECT * FROM ${ident} LIMIT ${COPY_PAGE} OFFSET ${offset}`,
-    );
-    const cols = data.columns || [];
-    const rows = data.rows || [];
-    if (!cols.length || !rows.length) break;
-    const insertSql = `INSERT INTO ${ident} (${cols.map(quoteIdent).join(',')}) VALUES (${cols.map(() => '?').join(',')})`;
-    const stmts = rows.map((r) => ({
-      sql: insertSql,
-      args: cols.map((col) => bindValue((r as Record<string, unknown>)[col])),
-    }));
-    for (let i = 0; i < stmts.length; i += 80) {
-      await dst.batch(stmts.slice(i, i + 80), 'write');
-    }
-    if (rows.length < COPY_PAGE) break;
-    offset += COPY_PAGE;
   }
 }
 
@@ -140,11 +97,29 @@ export async function encryptPlaintextSqlite(opts: {
   }
 }
 
+/** Lets the window repaint between two long statements. */
+const breathe = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+/** The whole file is on the disk, not in the system's write cache. */
+function flushToDisk(file: string): void {
+  const fd = fs.openSync(file, 'r+');
+  try {
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 /**
  * Copy every table, index, trigger and AUTOINCREMENT counter of one SQLite
- * file into a new file, row by row. Either side may be encrypted (pass its
- * key) or plain. Rebuilding this way also drops any damage in the file's
- * page layout that does not affect the rows themselves.
+ * file into a new file. Either side may be encrypted (pass its key) or
+ * plain. Rebuilding this way also drops any damage in the file's page
+ * layout that does not affect the rows themselves.
+ *
+ * SQLite copies the rows itself, from one attached file to the other. They
+ * used to come through JavaScript a page at a time, each page found by
+ * counting from the first row again: a year of sales took minutes with the
+ * till frozen, now seconds.
  *
  * DateTimes are stored the way the destination's engine expects: TEXT for
  * an encrypted ledger (libSQL adapter), INTEGER milliseconds for a plain one
@@ -166,76 +141,86 @@ export async function copySqliteDatabase(opts: {
     if (fs.existsSync(f)) fs.unlinkSync(f);
   }
 
-  const src = openLibsql(source, opts.sourceKey);
-  const dst = openLibsql(dest, opts.destKey);
+  const db = openLibsql(dest, opts.destKey);
   try {
+    // Nobody reads the new file until it is complete, and a failed copy is
+    // thrown away: no journal, and one flush at the end.
+    await db.execute('PRAGMA journal_mode=OFF');
+    await db.execute('PRAGMA synchronous=OFF');
+    // Sorting an index must not leave plain rows in a temporary file.
+    await db.execute('PRAGMA temp_store=MEMORY');
     // libSQL enforces foreign keys by default, and tables are copied in name
     // order: a row pointing at "User" would be refused before "User" exists.
     // The rows are copied exactly as they are, so nothing is checked here.
-    await dst.execute('PRAGMA foreign_keys=OFF');
-    await src.execute('PRAGMA busy_timeout=8000');
+    await db.execute('PRAGMA foreign_keys=OFF');
+    await db.execute({
+      sql: 'ATTACH DATABASE ? AS src KEY ?',
+      args: [source, opts.sourceKey ?? ''],
+    });
     try {
-      await src.execute('PRAGMA wal_checkpoint(TRUNCATE)');
+      await db.execute('PRAGMA src.wal_checkpoint(TRUNCATE)');
     } catch {
       // empty or already checkpointed
     }
 
-    const objects = await src.execute(
-      `SELECT type, name, sql FROM sqlite_master
-       WHERE sql IS NOT NULL
-         AND name NOT LIKE 'sqlite_%'
-       ORDER BY CASE type
-         WHEN 'table' THEN 0
-         WHEN 'index' THEN 1
-         WHEN 'trigger' THEN 2
-         ELSE 3
-       END, name`,
+    const objects = (
+      await db.execute(
+        `SELECT type, name, sql FROM src.sqlite_master
+         WHERE sql IS NOT NULL
+           AND name NOT LIKE 'sqlite_%'
+         ORDER BY CASE type
+           WHEN 'table' THEN 0
+           WHEN 'index' THEN 1
+           WHEN 'trigger' THEN 2
+           ELSE 3
+         END, name`,
+      )
+    ).rows.map((row) => ({
+      type: String(row.type || ''),
+      name: String(row.name || ''),
+      sql: String(row.sql || ''),
+    }));
+
+    const tables = objects.filter((o) => o.type === 'table');
+    for (const table of tables) await db.execute(table.sql);
+    for (const table of tables) {
+      const ident = quoteIdent(table.name);
+      await db.execute(`INSERT INTO main.${ident} SELECT * FROM src.${ident}`);
+      await breathe();
+    }
+
+    const counters = await db.execute(
+      `SELECT 1 FROM src.sqlite_master WHERE name = 'sqlite_sequence'`,
     );
-
-    const tables = objects.rows.filter(
-      (row) =>
-        String(row.type || '') === 'table' && row.name != null && row.sql,
-    );
-    for (const row of tables) await dst.execute(String(row.sql));
-    for (const row of tables) {
-      await copyTablePaged(src, dst, quoteIdent(String(row.name)));
+    if (counters.rows.length > 0) {
+      // Copying the rows set each counter to the highest row still there.
+      // The real counter may be past it: a deleted sale's number stays used.
+      await db.execute('DELETE FROM main.sqlite_sequence');
+      await db.execute(
+        'INSERT INTO main.sqlite_sequence (name, seq) SELECT name, seq FROM src.sqlite_sequence',
+      );
     }
+    await db.execute('DETACH DATABASE src');
 
-    for (const row of objects.rows) {
-      const type = String(row.type || '');
-      const sql = String(row.sql || '');
-      if (type === 'table' || !sql) continue;
-      await dst.execute(sql);
-    }
-
-    try {
-      const seq = await src.execute('SELECT name, seq FROM sqlite_sequence');
-      for (const row of seq.rows) {
-        await dst.execute({
-          sql: 'INSERT OR REPLACE INTO sqlite_sequence (name, seq) VALUES (?, ?)',
-          args: [row.name, row.seq],
-        });
-      }
-    } catch {
-      // no sqlite_sequence
-    }
-
+    // Before the indexes, which would otherwise be rewritten row by row.
     if (opts.destKey) {
       // The plain ledger's integer DateTimes would never match the encrypted
       // ledger's TEXT comparisons. Store them the way the adapter does.
-      await normalizeDatetimeStorage(libsqlRunner(dst), { force: true });
+      await normalizeDatetimeStorage(libsqlRunner(db), { force: true });
     } else {
-      await datetimeToIntegerStorage(libsqlRunner(dst));
+      await datetimeToIntegerStorage(libsqlRunner(db));
     }
-    try {
-      await dst.execute('PRAGMA wal_checkpoint(TRUNCATE)');
-    } catch {
-      // not in WAL mode
+    await breathe();
+
+    for (const o of objects) {
+      if (o.type === 'table') continue;
+      await db.execute(o.sql);
+      await breathe();
     }
   } finally {
-    await closeQuietly(dst);
-    await closeQuietly(src);
+    await closeQuietly(db);
   }
+  flushToDisk(dest);
 }
 
 /** `PRAGMA integrity_check` lines; `['ok']` when the file is healthy. */
@@ -245,6 +230,10 @@ export async function sqliteIntegrityCheck(
 ): Promise<string[]> {
   const client = openLibsql(file, encryptionKey);
   try {
+    // The check looks every row up in every index. With SQLite's default of
+    // 2 MB the same pages are read and decrypted again and again: three
+    // times slower on an encrypted year of sales.
+    await client.execute('PRAGMA cache_size=-65536');
     const result = await client.execute('PRAGMA integrity_check(50)');
     return result.rows.map((r) => String(Object.values(r)[0] ?? ''));
   } finally {
@@ -253,7 +242,7 @@ export async function sqliteIntegrityCheck(
 }
 
 /** Row count of every user table, to prove a copy kept everything. */
-export async function sqliteRowCounts(
+async function sqliteRowCounts(
   file: string,
   encryptionKey?: string,
 ): Promise<Record<string, number>> {
@@ -282,6 +271,36 @@ export async function sqliteRowCounts(
   } finally {
     await closeQuietly(client);
   }
+}
+
+/**
+ * Prove that `copy` is sound and holds every row of `source`; throws if
+ * not. Returns the number of rows.
+ */
+export async function proveCopy(
+  source: string,
+  sourceKey: string | undefined,
+  copy: string,
+  copyKey: string | undefined,
+): Promise<number> {
+  const check = await sqliteIntegrityCheck(copy, copyKey);
+  if (check.length !== 1 || check[0] !== 'ok') {
+    throw new Error(`the new copy failed its check: ${check[0] || 'unknown'}`);
+  }
+  const [before, after] = await Promise.all([
+    sqliteRowCounts(source, sourceKey),
+    sqliteRowCounts(copy, copyKey),
+  ]);
+  let rows = 0;
+  for (const [table, n] of Object.entries(before)) {
+    if (after[table] !== n) {
+      throw new Error(
+        `the new copy has ${after[table] ?? 0} rows in ${table}, expected ${n}`,
+      );
+    }
+    rows += n;
+  }
+  return rows;
 }
 
 export async function verifyEncryptedSqlite(

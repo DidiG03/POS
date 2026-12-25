@@ -1,4 +1,5 @@
 import { buildLanHttpUrl, buildLanHttpsUrl } from '@shared/lanHost';
+import { isPrivateIpv4 } from '@shared/posHostDiscovery';
 import { CAPACITOR_WEBVIEW_ORIGINS } from '@shared/capacitorWebviewOrigins';
 import { clearLanTokenMemory, writeLanToken } from './lanAuthToken';
 import { invalidateHostScopedCaches } from './posReadCache';
@@ -74,6 +75,37 @@ export function portsFromLocation(loc: { protocol: string; port: string }): {
   return {};
 }
 
+/** A till is on this machine or on the venue's own network. */
+function isTillAddress(host: string): boolean {
+  const h = host.trim().toLowerCase();
+  return (
+    h === 'localhost' ||
+    h === '127.0.0.1' ||
+    /^[a-z0-9-]+\.local$/.test(h) ||
+    isPrivateIpv4(h)
+  );
+}
+
+/**
+ * Save the till named in the page address (`?backend=…&http=…&https=…`).
+ * Only one on the local network: a link with someone else's server in it
+ * would have sent the next PIN typed on this page there.
+ */
+export function saveBackendHostFromUrl(search: string): void {
+  try {
+    const params = new URLSearchParams(search);
+    const host = params.get('backend');
+    if (host && !isTillAddress(host)) return;
+    const http = params.get('http');
+    const https = params.get('https');
+    if (host) localStorage.setItem(NATIVE_HOST_KEY, host.trim());
+    if (http) localStorage.setItem(NATIVE_HTTP_KEY, http);
+    if (https) localStorage.setItem(NATIVE_HTTPS_KEY, https);
+  } catch {
+    // no storage
+  }
+}
+
 /**
  * Single source of truth for which POS host LAN clients should call.
  * KDS: `window.__POS_HOST__` from kds.config.json (preload, sync read).
@@ -99,17 +131,7 @@ export function resolveBackendHost(): BackendHost {
     };
   }
 
-  try {
-    const params = new URLSearchParams(window.location.search);
-    const backParam = params.get('backend');
-    const httpParam = params.get('http');
-    const httpsParam = params.get('https');
-    if (backParam) localStorage.setItem('pos_backend_host', backParam);
-    if (httpParam) localStorage.setItem('pos_backend_http', httpParam);
-    if (httpsParam) localStorage.setItem('pos_backend_https', httpsParam);
-  } catch {
-    // ignore
-  }
+  saveBackendHostFromUrl(window.location.search);
 
   const isMobileShell =
     Boolean(import.meta.env.VITE_MOBILE_TARGET) ||

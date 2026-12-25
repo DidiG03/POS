@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useSearchParams, Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { describeTicketNote } from '@shared/utils/transferNote';
@@ -32,7 +32,9 @@ import { useLicenseCapabilities } from '../../stores/licenseCapabilities';
 import { TicketSalePanel } from '../components/TicketSalePanel';
 import { PageSpinner } from '../../components/PageSpinner';
 import { addDays } from '../../utils/calendarMath';
+import { reportAppError } from '../../utils/reportAppError';
 import { isVatEnabledFromSettings } from '@shared/vatFromFiscal';
+import { formatDateTimeShort } from '@shared/dateText';
 
 type TicketStatus = 'PAID' | 'VOIDED' | 'ACTIVE' | 'TRANSFERRED';
 
@@ -82,6 +84,7 @@ function TransferredChip({
   transfer?: TransferInfo | null;
   note?: string | null;
 }) {
+  const { t } = useTranslation();
   if (!ticketHasTransfer({ transfer, note })) return null;
 
   const fromName = transfer?.fromUserName?.trim() || '';
@@ -101,15 +104,23 @@ function TransferredChip({
     if (fromName || fromTable) {
       tooltipParts.push(
         fromName
-          ? `From ${fromName}${fromTable ? ` (${fromTable})` : ''}`
-          : `From ${fromTable}`,
+          ? fromTable
+            ? t('tickets.transferFromNamedAt', {
+                name: fromName,
+                table: fromTable,
+              })
+            : t('tickets.transferFromNamed', { name: fromName })
+          : t('tickets.transferFromPlace', { table: fromTable }),
       );
     }
-    if (transfer.kind === 'MOVED') tooltipParts.push('Table was moved');
-    else tooltipParts.push('Owner changed');
-    if (transfer.byUserName) tooltipParts.push(`By ${transfer.byUserName}`);
+    if (transfer.kind === 'MOVED') tooltipParts.push(t('tickets.tableMoved'));
+    else tooltipParts.push(t('tickets.ownerChanged'));
+    if (transfer.byUserName)
+      tooltipParts.push(t('tickets.transferBy', { name: transfer.byUserName }));
     if (transfer.toUserName?.trim())
-      tooltipParts.push(`To ${transfer.toUserName.trim()}`);
+      tooltipParts.push(
+        t('tickets.transferTo', { name: transfer.toUserName.trim() }),
+      );
   } else {
     const line =
       String(note || '')
@@ -119,11 +130,11 @@ function TransferredChip({
   }
 
   const title =
-    tooltipParts.filter(Boolean).join(' • ') || 'Transferred ticket';
+    tooltipParts.filter(Boolean).join(' • ') || t('tickets.transferredInShort');
 
   return (
     <span title={title}>
-      <Badge tone="info">Transferred</Badge>
+      <Badge tone="info">{t('userTickets.status.TRANSFERRED')}</Badge>
     </span>
   );
 }
@@ -136,19 +147,17 @@ const STATUS_TONE: Record<TicketStatus, Tone> = {
 };
 
 function StatusBadge({ status }: { status?: TicketStatus }) {
+  const { t } = useTranslation();
   const s: TicketStatus = status || 'PAID';
-  const label =
-    s === 'PAID'
-      ? 'Paid'
-      : s === 'VOIDED'
-        ? 'Voided'
-        : s === 'TRANSFERRED'
-          ? 'Transferred out'
-          : 'Active';
+  const label = t(
+    s === 'TRANSFERRED'
+      ? 'userTickets.status.TRANSFERRED_OUT'
+      : `userTickets.status.${s}`,
+  );
   const tooltip =
     s === 'TRANSFERRED'
-      ? 'This ticket was moved to another table. Revenue is counted on the destination ticket.'
-      : `Status: ${label}`;
+      ? t('userTickets.transferredTooltip')
+      : t('userTickets.statusTooltip', { status: label });
   return (
     <span title={tooltip}>
       <Badge tone={STATUS_TONE[s]} dot>
@@ -216,9 +225,10 @@ function computeServiceCharge(
 function settledSaleTotal(
   ticket: Pick<Ticket, 'status' | 'sale'>,
 ): number | null {
-  if ((ticket.status || 'PAID') !== 'PAID') return null;
-  const n = Number(ticket.sale?.total);
-  return Number.isFinite(n) && n > 0 ? n : null;
+  if ((ticket.status || 'PAID') !== 'PAID' || !ticket.sale) return null;
+  // Zero is an amount too: a bill on the house.
+  const n = Number(ticket.sale.total);
+  return Number.isFinite(n) ? n : null;
 }
 
 function TicketTotalsRow({
@@ -232,73 +242,67 @@ function TicketTotalsRow({
   computeServiceCharge: (base: number, p: Preferences | null) => number;
   layout?: 'stack' | 'inline';
 }) {
-  // Line prices are tax-inclusive. `ticket.subtotal`/`ticket.vat` are the
-  // net/VAT split from the server — always sum both for the goods total so
-  // we match item amounts and the staff-list TOTAL, even when VAT is off
-  // in settings (which only hides the VAT breakdown, not the money).
-  const vatStored = Number(ticket.vat || 0);
-  const goods = Number(ticket.subtotal || 0) + vatStored;
-  const vatEnabled = prefs?.vatEnabled === true;
+  const { t } = useTranslation();
   const settled = settledSaleTotal(ticket);
-  // Prefer the ledger total (includes service / discount). Only invent a
-  // service charge from current prefs when no settled sale is attached.
-  const serviceCharge =
-    settled != null ? 0 : computeServiceCharge(goods, prefs);
-  const total = settled != null ? settled : goods + serviceCharge;
-  const showService =
-    settled == null &&
-    Boolean(prefs?.serviceCharge?.enabled) &&
-    serviceCharge > 0;
-  const fmt = (n: number) => n.toFixed(0).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  // Line prices are tax-inclusive: net + VAT is the goods, or what the
+  // guest paid once the bill is settled.
+  const goods = Number(ticket.subtotal || 0) + Number(ticket.vat || 0);
+  // A settled bill lists what was charged on it. One still open gets the
+  // service charge today's settings would add.
+  const service =
+    settled != null
+      ? Number(ticket.sale?.serviceChargeAmount) || 0
+      : computeServiceCharge(goods, prefs);
+  const discount =
+    settled != null ? Number(ticket.sale?.discountAmount) || 0 : 0;
+  const total = settled ?? goods + service;
+  // In the order of the receipt.
+  const rows: { label: string; value: string | null }[] = [
+    ...(service > 0
+      ? [{ label: t('common.serviceCharge'), value: fmtInt(service) }]
+      : []),
+    ...(discount > 0
+      ? [{ label: t('common.discount'), value: `-${fmtInt(discount)}` }]
+      : []),
+    {
+      label: t('userTickets.vat'),
+      value: prefs?.vatEnabled === true ? fmtInt(ticket.vat) : null,
+    },
+  ];
+  const amount = (value: string | null) =>
+    value == null ? (
+      <span className="text-gray-500">{t('userTickets.disabled')}</span>
+    ) : (
+      <span className="tabular text-gray-200">{value}</span>
+    );
   if (layout === 'inline') {
     return (
-      <div className="mt-3 flex flex-wrap items-center justify-end gap-x-5 gap-y-1 text-[12px] text-gray-400">
-        {vatEnabled ? (
-          <div>
-            VAT <span className="tabular text-gray-200">{fmt(vatStored)}</span>
+      <div className="mt-3 flex flex-wrap items-center justify-end gap-x-5 gap-y-1 text-xs text-gray-400">
+        {rows.map((row) => (
+          <div key={row.label}>
+            {row.label} {amount(row.value)}
           </div>
-        ) : (
-          <div>
-            VAT <span className="text-gray-500">Disabled</span>
-          </div>
-        )}
-        {showService && (
-          <div>
-            Service{' '}
-            <span className="tabular text-gray-200">{fmt(serviceCharge)}</span>
-          </div>
-        )}
-        <div className="text-[16px]">
-          Total{' '}
+        ))}
+        <div className="text-base">
+          {t('userTickets.total')}{' '}
           <span className="tabular font-semibold text-gray-50">
-            {fmt(total)}
+            {fmtInt(total)}
           </span>
         </div>
       </div>
     );
   }
   return (
-    <div className="mt-3 space-y-1 border-t border-white/7 pt-3 text-[12px]">
-      {vatEnabled ? (
-        <div className="flex justify-between text-gray-400">
-          <span>VAT</span>
-          <span className="tabular text-gray-200">{fmt(vatStored)}</span>
+    <div className="mt-3 space-y-1 border-t border-white/7 pt-3 text-xs">
+      {rows.map((row) => (
+        <div key={row.label} className="flex justify-between text-gray-400">
+          <span>{row.label}</span>
+          {amount(row.value)}
         </div>
-      ) : (
-        <div className="flex justify-between text-gray-400">
-          <span>VAT</span>
-          <span className="text-gray-500">Disabled</span>
-        </div>
-      )}
-      {showService && (
-        <div className="flex justify-between text-gray-400">
-          <span>Service charge</span>
-          <span className="tabular text-gray-200">{fmt(serviceCharge)}</span>
-        </div>
-      )}
-      <div className="flex items-baseline justify-between pt-0.5 text-[16px] font-semibold text-gray-50">
-        <span>Total</span>
-        <span className="tabular">{fmt(total)}</span>
+      ))}
+      <div className="flex items-baseline justify-between pt-0.5 text-base font-semibold text-gray-50">
+        <span>{t('userTickets.total')}</span>
+        <span className="tabular">{fmtInt(total)}</span>
       </div>
     </div>
   );
@@ -354,29 +358,31 @@ function TicketCard({
     <article
       id={autoOpen ? `ticket-${ticket.id}` : undefined}
       className={cn(
-        'py-4',
+        // Skips layout for cards off screen: a busy day has hundreds.
+        'pos-lazy-card py-4',
         mode === 'grid' && 'md:pr-6',
-        autoOpen && 'ring-1 ring-inset ring-sky-400/70',
+        autoOpen && 'ring-1 ring-inset ring-info/70',
       )}
     >
       <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <div className="text-[14px] font-semibold tracking-tight text-gray-50">
-              {table || (hasTables ? 'Table —' : 'Sale')}
+            <div className="text-sm font-semibold tracking-tight text-gray-50">
+              {table ||
+                t(hasTables ? 'userTickets.tableUnknown' : 'userTickets.sale')}
             </div>
             <StatusBadge status={ticket.status} />
             {hasTables ? (
               <TransferredChip transfer={ticket.transfer} note={ticket.note} />
             ) : null}
           </div>
-          <div className="mt-1 text-[12px] text-gray-400">
+          <div className="mt-1 text-xs text-gray-400">
             <span className="tabular">
-              {new Date(ticket.createdAt).toLocaleString()}
+              {formatDateTimeShort(ticket.createdAt)}
             </span>
             {hasTables ? (
               <>
-                {' · Covers: '}
+                {` · ${t('common.covers')}: `}
                 <span className="tabular">{ticket.covers ?? '—'}</span>
               </>
             ) : null}
@@ -411,12 +417,14 @@ function TicketCard({
         const showHistory = hasTables;
         if ((showHistory ? !history.length : true) && !userNote) return null;
         return (
-          <div className="pos-well mt-3 space-y-1 px-3 py-2 text-[15px] font-light leading-snug text-gray-400">
+          <div className="pos-well mt-3 space-y-1 px-3 py-2 text-md font-light leading-snug text-gray-400">
             {showHistory
               ? history.map((line, i) => <div key={`${line}-${i}`}>{line}</div>)
               : null}
             {userNote ? (
-              <div className="font-light text-gray-300">Note: {userNote}</div>
+              <div className="font-light text-gray-300">
+                {t('common.note')}: {userNote}
+              </div>
             ) : null}
           </div>
         );
@@ -429,8 +437,8 @@ function TicketCard({
             icon={<IconTicket />}
             title={
               hasTables
-                ? 'No active items on this ticket.'
-                : 'No items on this sale.'
+                ? t('userTickets.noActiveItems')
+                : t('userTickets.noSaleItems')
             }
           />
         ) : (
@@ -438,9 +446,9 @@ function TicketCard({
             <Table>
               <thead>
                 <tr>
-                  <Th>Item</Th>
-                  <Th numeric>Qty</Th>
-                  <Th numeric>Amount</Th>
+                  <Th>{t('userTickets.colItem')}</Th>
+                  <Th numeric>{t('userTickets.colQty')}</Th>
+                  <Th numeric>{t('userTickets.colAmount')}</Th>
                 </tr>
               </thead>
               <tbody>
@@ -452,7 +460,7 @@ function TicketCard({
                           {it.name}
                         </div>
                         {it.note ? (
-                          <div className="mt-0.5 text-[15px] font-light leading-snug text-gray-400">
+                          <div className="mt-0.5 text-md font-light leading-snug text-gray-400">
                             {it.note}
                           </div>
                         ) : null}
@@ -471,21 +479,20 @@ function TicketCard({
           </TableFrame>
         )}
         {hiddenLive > 0 && (
-          <div className="tabular text-[12px] text-gray-400">
-            +{hiddenLive} more active items…
+          <div className="tabular text-xs text-gray-400">
+            {t('userTickets.moreItems', { count: hiddenLive })}
           </div>
         )}
         {voidedItems.length > 0 && (
           <details className="border-t border-white/[0.06] pt-2">
-            <summary className="cursor-pointer text-[12px] font-medium text-rose-200">
-              {voidedItems.length} voided item
-              {voidedItems.length === 1 ? '' : 's'}
+            <summary className="cursor-pointer text-xs font-medium text-danger">
+              {t('userTickets.voidedItems', { count: voidedItems.length })}
             </summary>
             <div className="mt-2 space-y-1">
               {voidedItems.map((it, i) => (
                 <div
                   key={`${it.name}-${i}`}
-                  className="flex justify-between gap-3 text-[12px] text-rose-200/80 line-through"
+                  className="flex justify-between gap-3 text-xs text-danger/80 line-through"
                 >
                   <span className="truncate">
                     {it.name} ×{it.qty}
@@ -510,7 +517,10 @@ function TicketCard({
       <Modal
         open={moreOpen}
         onClose={() => setMoreOpen(false)}
-        title={table || (hasTables ? 'Table —' : 'Sale')}
+        title={
+          table ||
+          t(hasTables ? 'userTickets.tableUnknown' : 'userTickets.sale')
+        }
         description={
           canShopVoid ? t('fiscal.shopVoidAction') : t('fiscal.salesTitle')
         }
@@ -526,7 +536,7 @@ function TicketCard({
             }}
           />
         ) : (
-          <p className="text-[13px] leading-relaxed text-gray-400">
+          <p className="text-ui leading-relaxed text-gray-400">
             {((ticket.status as TicketStatus) || 'PAID') === 'ACTIVE'
               ? t('fiscal.salesOpenHelp')
               : t('fiscal.salesNoOrder')}
@@ -545,12 +555,13 @@ const STATUS_FILTERS = [
   'TRANSFERRED',
 ] as const;
 
+/** Translation keys for the status filter. */
 const STATUS_FILTER_LABEL: Record<(typeof STATUS_FILTERS)[number], string> = {
-  ALL: 'All',
-  PAID: 'Paid',
-  ACTIVE: 'Active',
-  VOIDED: 'Voided',
-  TRANSFERRED: 'Transferred',
+  ALL: 'userTickets.filter.ALL',
+  PAID: 'userTickets.status.PAID',
+  ACTIVE: 'userTickets.status.ACTIVE',
+  VOIDED: 'userTickets.status.VOIDED',
+  TRANSFERRED: 'userTickets.status.TRANSFERRED',
 };
 
 export default function AdminUserTicketsPage() {
@@ -602,8 +613,12 @@ export default function AdminUserTicketsPage() {
     setParams,
   ]);
 
+  // Only the newest request may fill the list: a slow answer for the dates
+  // chosen before would show its tickets under these.
+  const refreshGen = useRef(0);
   const refreshTickets = useCallback(
     async (opts?: { silent?: boolean }) => {
+      const gen = ++refreshGen.current;
       if (!userId) {
         setTickets([]);
         setLoading(false);
@@ -615,14 +630,20 @@ export default function AdminUserTicketsPage() {
           startIso: start,
           endIso: end,
         });
+        if (gen !== refreshGen.current) return;
         setTickets(Array.isArray(data) ? (data as Ticket[]) : []);
-      } catch {
-        setTickets([]);
+      } catch (e) {
+        if (gen !== refreshGen.current) return;
+        if (!opts?.silent) setTickets([]);
+        reportAppError(e, {
+          fallback: t('common.actionFailed'),
+          key: 'adminUserTickets.load',
+        });
       } finally {
-        if (!opts?.silent) setLoading(false);
+        if (gen === refreshGen.current) setLoading(false);
       }
     },
-    [userId, start, end],
+    [userId, start, end, t],
   );
 
   useEffect(() => {
@@ -718,8 +739,6 @@ export default function AdminUserTicketsPage() {
       grand,
       counts,
       transfers,
-      /** Goods total at menu prices (tax-inclusive). */
-      goods: subtotal + vat,
       vatEnabled,
     };
   }, [tickets, prefs]);
@@ -770,22 +789,29 @@ export default function AdminUserTicketsPage() {
         <Link
           to="/admin/tickets"
           className="pos-icon-btn -ml-2 shrink-0"
-          aria-label="Back"
-          title="Back"
+          aria-label={t('common.back')}
+          title={t('common.back')}
         >
           <IconArrowLeft />
         </Link>
-        <h1 className="min-w-0 truncate text-right text-[19px] font-semibold leading-tight tracking-tight text-gray-50">
+        <h1 className="min-w-0 truncate text-right text-lg font-semibold leading-tight tracking-tight text-gray-50">
           {name
-            ? `${name}'s ${hasTables ? 'Tickets' : 'Sales'}`
-            : hasTables
-              ? 'User Tickets'
-              : 'User Sales'}
+            ? t(
+                hasTables
+                  ? 'userTickets.titleNamedTickets'
+                  : 'userTickets.titleNamedSales',
+                { name },
+              )
+            : t(
+                hasTables
+                  ? 'userTickets.titleTickets'
+                  : 'userTickets.titleSales',
+              )}
         </h1>
       </div>
 
       {tableFilter || areaFilter ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 text-[13px] text-gray-400">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-ui text-gray-400">
           <span>
             {t('inbox.showingTable', {
               table: [areaFilter, tableFilter].filter(Boolean).join(' '),
@@ -793,7 +819,7 @@ export default function AdminUserTicketsPage() {
           </span>
           <button
             type="button"
-            className="font-medium text-sky-300 hover:text-sky-200"
+            className="font-medium text-info hover:text-info"
             onClick={clearTrace}
           >
             {t('inbox.showAllTickets')}
@@ -805,7 +831,7 @@ export default function AdminUserTicketsPage() {
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3">
           <div className="flex items-center gap-2">
             <IconButton
-              label="Previous day"
+              label={t('reservations.previousDay')}
               icon={<IconChevronLeft />}
               onClick={() =>
                 goToDate(allDays ? addDays(today, -1) : addDays(viewDate, -1))
@@ -822,25 +848,25 @@ export default function AdminUserTicketsPage() {
                 }
               }}
               className="w-[150px] cursor-pointer"
-              title="Click to change date"
+              title={t('reservations.changeDate')}
             />
             <IconButton
-              label="Next day"
+              label={t('reservations.nextDay')}
               icon={<IconChevronRight />}
               onClick={() => goToDate(addDays(viewDate, 1))}
               disabled={allDays || isToday}
             />
             {allDays ? (
-              <span className="text-[12px] font-medium text-gray-400">
-                All days
+              <span className="text-xs font-medium text-gray-400">
+                {t('userTickets.allDays')}
               </span>
             ) : (
               <button
                 type="button"
-                className="text-[12px] font-medium text-sky-300 hover:text-sky-200"
+                className="text-xs font-medium text-info hover:text-info"
                 onClick={showAllDays}
               >
-                All days
+                {t('userTickets.allDays')}
               </button>
             )}
           </div>
@@ -849,16 +875,18 @@ export default function AdminUserTicketsPage() {
             size="sm"
             className="ml-auto"
             icon={view === 'list' ? <IconGrid /> : <IconList />}
-            aria-label={view === 'list' ? 'Show grid' : 'Show list'}
+            aria-label={t(
+              view === 'list' ? 'userTickets.showGrid' : 'userTickets.showList',
+            )}
             onClick={() => setView((v) => (v === 'list' ? 'grid4' : 'list'))}
           >
-            {view === 'list' ? 'Grid' : 'List'}
+            {t(view === 'list' ? 'userTickets.grid' : 'userTickets.list')}
           </Button>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.06] py-3">
           <Segmented
-            ariaLabel="Status filter"
+            ariaLabel={t('userTickets.statusFilter')}
             value={statusFilter}
             onChange={setStatusFilter}
             options={(hasTables
@@ -866,40 +894,42 @@ export default function AdminUserTicketsPage() {
               : STATUS_FILTERS.filter((s) => s !== 'TRANSFERRED')
             ).map((s) => ({
               value: s,
-              label: STATUS_FILTER_LABEL[s],
+              label: t(STATUS_FILTER_LABEL[s]),
               count: s === 'ALL' ? tickets.length : totals.counts[s],
             }))}
           />
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-[12px] text-gray-400">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-gray-400">
             <span>
-              Subtotal{' '}
+              {t('userTickets.subtotal')}{' '}
               <span className="tabular text-gray-200">
-                {fmtInt(totals.vatEnabled ? totals.subtotal : totals.goods)}
+                {fmtInt(totals.vatEnabled ? totals.subtotal : totals.grand)}
               </span>
             </span>
             <span>
-              VAT{' '}
+              {t('userTickets.vat')}{' '}
               {totals.vatEnabled ? (
                 <span className="tabular text-gray-200">
                   {fmtInt(totals.vat)}
                 </span>
               ) : (
-                <span className="text-gray-500">Disabled</span>
+                <span className="text-gray-500">
+                  {t('userTickets.disabled')}
+                </span>
               )}
             </span>
             {hasTables &&
               prefs?.serviceCharge?.enabled &&
               totals.serviceCharge > 0 && (
                 <span>
-                  Service{' '}
+                  {t('common.serviceCharge')}{' '}
                   <span className="tabular text-gray-200">
                     {fmtInt(totals.serviceCharge)}
                   </span>
                 </span>
               )}
             {hasTables && totals.transfers > 0 && (
-              <span title="Tickets this waiter received via a table transfer in this period">
-                Transferred in{' '}
+              <span title={t('tickets.transferredIn')}>
+                {t('tickets.transferredInShort')}{' '}
                 <span className="tabular text-gray-200">
                   {totals.transfers}
                 </span>
@@ -912,38 +942,44 @@ export default function AdminUserTicketsPage() {
       <div className="admin-metrics">
         <div className="admin-metric">
           <div className="admin-metric-label">
-            {hasTables ? 'Tickets' : 'Sales'}
+            {t(hasTables ? 'userTickets.tickets' : 'userTickets.sales')}
           </div>
           <div className="admin-metric-value">{tickets.length}</div>
         </div>
         <div className="admin-metric">
-          <div className="admin-metric-label">Paid</div>
+          <div className="admin-metric-label">
+            {t('userTickets.status.PAID')}
+          </div>
           <div
             className={cn(
               'admin-metric-value',
-              totals.counts.PAID === 0 ? 'is-quiet' : '!text-emerald-500',
+              totals.counts.PAID === 0 ? 'is-quiet' : '!text-success',
             )}
           >
             {totals.counts.PAID}
           </div>
         </div>
         <div className="admin-metric">
-          <div className="admin-metric-label">Active</div>
+          <div className="admin-metric-label">
+            {t('userTickets.status.ACTIVE')}
+          </div>
           <div
             className={cn(
               'admin-metric-value',
-              totals.counts.ACTIVE === 0 ? 'is-quiet' : '!text-amber-500',
+              totals.counts.ACTIVE === 0 ? 'is-quiet' : '!text-warning',
             )}
           >
             {totals.counts.ACTIVE}
           </div>
         </div>
         <div className="admin-metric">
-          <div className="admin-metric-label">Voided</div>
+          <div className="admin-metric-label">
+            {t('userTickets.status.VOIDED')}
+          </div>
           <div
             className={cn(
               'admin-metric-value',
-              totals.counts.VOIDED === 0 ? 'is-quiet' : '!text-rose-500',
+              totals.counts.VOIDED === 0 ? 'is-quiet' : '!text-danger',
             )}
           >
             {totals.counts.VOIDED}
@@ -951,7 +987,9 @@ export default function AdminUserTicketsPage() {
         </div>
         {hasTables ? (
           <div className="admin-metric">
-            <div className="admin-metric-label">Transferred</div>
+            <div className="admin-metric-label">
+              {t('userTickets.status.TRANSFERRED')}
+            </div>
             <div
               className={cn(
                 'admin-metric-value',
@@ -963,7 +1001,7 @@ export default function AdminUserTicketsPage() {
           </div>
         ) : null}
         <div className="admin-metric">
-          <div className="admin-metric-label">Total</div>
+          <div className="admin-metric-label">{t('userTickets.total')}</div>
           <div className="admin-metric-value">{fmtInt(totals.grand)}</div>
         </div>
       </div>
@@ -977,10 +1015,10 @@ export default function AdminUserTicketsPage() {
           icon={<IconTicket />}
           title={
             hasTables
-              ? 'No tickets match this filter.'
-              : 'No sales match this filter.'
+              ? t('userTickets.noTicketsMatch')
+              : t('userTickets.noSalesMatch')
           }
-          description="Try a different status or another day."
+          description={t('userTickets.tryAnother')}
         />
       ) : view === 'grid4' ? (
         <div className="admin-list grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3">

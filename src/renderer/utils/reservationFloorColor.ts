@@ -7,9 +7,9 @@ import { reservationOccupiesTable } from '@shared/reservationDuration';
 export { isLiveReservationStatus as isLiveReservation } from '@shared/reservationDuration';
 
 export const RESERVATION_TABLE_FREE_CLASS = 'pos-floor-table--neutral';
-export const RESERVATION_TABLE_DAY_USED_CLASS = 'bg-rose-700';
+export const RESERVATION_TABLE_DAY_USED_CLASS = 'bg-danger-strong';
 /** Live seated reservation or an open POS ticket. */
-export const RESERVATION_TABLE_OCCUPIED_CLASS = 'bg-rose-700';
+export const RESERVATION_TABLE_OCCUPIED_CLASS = 'bg-danger-strong';
 
 /** Booked, seated, or completed sittings count as a use of the table that day. */
 export function reservationCountsTowardDayUse(status: unknown): boolean {
@@ -49,10 +49,10 @@ export function reservationTableColorClass(
   if (live.some((r) => r.status === 'SEATED'))
     return RESERVATION_TABLE_OCCUPIED_CLASS;
   const booked = live.filter((r) => r.status === 'BOOKED');
-  if (!isToday) return 'bg-amber-600';
+  if (!isToday) return 'bg-warning-strong';
   const soon = booked.find((r) => {
     const t = new Date(r.startsAt).getTime();
     return Math.abs(t - nowMs) <= 30 * 60 * 1000;
   });
-  return soon ? 'bg-blue-600' : 'bg-amber-600';
+  return soon ? 'bg-accent-strong' : 'bg-warning-strong';
 }

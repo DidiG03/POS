@@ -177,6 +177,7 @@ async function processRetryRow(
       await notifyStationPrintFailed({
         payload: stored,
         printerName: profile.name,
+        printerId: profile.id,
         error: r.error,
       });
     }
@@ -214,6 +215,7 @@ async function processRetryRow(
     await notifyStationPrintFailed({
       payload: stored,
       printerName: profile.name,
+      printerId: profile.id,
       error,
     });
   }
@@ -271,6 +273,7 @@ async function tick(): Promise<{ idle: boolean }> {
     const settings = await coreServices.readSettings();
     let recoveries = 0;
     let lateSlips = 0;
+    const backOnline = new Set<string>();
 
     // One unreachable printer used to cost a connect timeout per due row,
     // so after an outage the loop spent minutes timing out and receipts
@@ -293,7 +296,10 @@ async function tick(): Promise<{ idle: boolean }> {
       }
       try {
         const r = await processRetryRow(row, settings);
-        if (r.recovered) recoveries++;
+        if (r.recovered) {
+          recoveries++;
+          backOnline.add(profileId);
+        }
         if (r.recovered && r.late) lateSlips++;
         if (r.printerDown) downThisTick.add(profileId);
       } catch {
@@ -313,7 +319,7 @@ async function tick(): Promise<{ idle: boolean }> {
 
     if (recoveries > 0) {
       // Tell every till window and phone "the printer's back", so the
-      // offline warning they showed is answered.
+      // offline notice they show for it goes away.
       broadcastPrinterEvent({
         level: 'info',
         kind: 'recovered',
@@ -324,8 +330,10 @@ async function tick(): Promise<{ idle: boolean }> {
           (lateSlips > 0
             ? ` ${lateSlips === 1 ? 'One kitchen slip is' : `${lateSlips} kitchen slips are`} marked LATE COPY.`
             : ''),
+        messageKey: 'printer.msg.recovered',
+        messageParams: { count: recoveries, late: lateSlips },
         at: Date.now(),
-        context: { recoveries, lateSlips },
+        context: { recoveries, lateSlips, printerIds: [...backOnline] },
       });
     }
     return { idle: false };

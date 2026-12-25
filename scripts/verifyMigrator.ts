@@ -21,7 +21,8 @@ import { spawnSync } from 'node:child_process';
 
 const ROOT = process.cwd();
 const MIGRATIONS = path.join(ROOT, 'prisma', 'migrations');
-const HOLD_BACK = 3;
+/** The old install stops before this one, which adds the columns below. */
+const FIRST_WITHHELD = '20260517190000_menuitem_stock_qty_day';
 
 // ---- child mode ----------------------------------------------------
 // `verifyMigrator.ts --run <dbFile>` migrates one database and prints
@@ -129,8 +130,8 @@ function check(label: string, condition: boolean, detail = ''): void {
 
 async function main() {
   const all = listMigrations();
-  const older = all.slice(0, all.length - HOLD_BACK);
-  const withheld = all.slice(all.length - HOLD_BACK);
+  const older = all.filter((name) => name < FIRST_WITHHELD);
+  const withheld = all.filter((name) => name >= FIRST_WITHHELD);
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pos-migrate-verify-'));
 
   console.log(`Migrations in repo: ${all.length}`);
@@ -149,8 +150,8 @@ async function main() {
   const r1 = migrate(db1);
   check('no migration failed', r1.failed === null, r1.failed?.error);
   check(
-    `applied the ${HOLD_BACK} withheld migrations`,
-    r1.applied.length === HOLD_BACK,
+    `applied the ${withheld.length} withheld migrations`,
+    r1.applied.length === withheld.length,
     `applied=${r1.applied.length} converged=${r1.converged.length}`,
   );
   check(

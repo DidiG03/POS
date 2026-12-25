@@ -5,6 +5,8 @@ import {
   lightenMenuTile,
   menuTileFill,
   menuTileStyle,
+  categoryAccent,
+  categoryCardStyle,
   readableTextOnHex,
 } from './menuTileColor';
 
@@ -34,17 +36,53 @@ describe('menuTileFill', () => {
 });
 
 describe('menuTileStyle', () => {
-  it('puts the category colour on a bottom strip, not the whole tile', () => {
+  it('puts the category colour on a thin left edge, not the whole tile', () => {
     const style = menuTileStyle('#2563eb', 'dark');
     expect(style.backgroundColor).not.toBe('#2563eb');
-    expect(style.boxShadow).toContain('#2563eb');
+    expect(style.boxShadow).toContain(
+      `inset 3px 0 0 0 ${categoryAccent('#2563eb', 'dark')}`,
+    );
     expect(style.color).toBe('#ffffff');
     expect(style.borderRadius).toBe('0.4rem');
   });
 
-  it('keeps a light body in light mode with the vivid strip', () => {
+  it('keeps a light body in light mode with the coloured edge', () => {
     const style = menuTileStyle('#7f1d1d', 'light');
     expect(hexLuma(style.backgroundColor)).toBeGreaterThan(0.8);
-    expect(style.boxShadow).toContain('#7f1d1d');
+    expect(style.boxShadow).toContain(
+      `inset 3px 0 0 0 ${categoryAccent('#7f1d1d', 'light')}`,
+    );
+  });
+
+  it('draws no coloured edge for a category without a colour', () => {
+    const style = menuTileStyle(null, 'dark');
+    expect(style.boxShadow).not.toContain('inset 3px');
+    expect(menuTileStyle('#374151', 'light').boxShadow).not.toContain(
+      'inset 3px',
+    );
+    expect(style.boxShadow).toContain('inset 0 0 0 1px');
+  });
+});
+
+describe('categoryCardStyle', () => {
+  it('keeps every card on the same neutral tile', () => {
+    const pink = categoryCardStyle('#db2777', 'dark');
+    const green = categoryCardStyle('#22c55e', 'dark');
+    expect(pink.backgroundColor).toBe(green.backgroundColor);
+    expect(pink.color).toBe('#ffffff');
+  });
+
+  it('puts the colour on the icon, readable for the theme', () => {
+    const dark = categoryAccent('#1d4ed8', 'dark');
+    const light = categoryAccent('#1d4ed8', 'light');
+    expect(hexLuma(dark)).toBeGreaterThan(hexLuma(light));
+    expect(categoryCardStyle('#1d4ed8', 'dark')['--cat-accent']).toBe(dark);
+  });
+
+  it('gives grey or missing colours no accent', () => {
+    expect(categoryAccent('#3d4d63', 'dark')).toBeNull();
+    expect(categoryAccent('#374151', 'light')).toBeNull();
+    expect(categoryAccent(null, 'dark')).toBeNull();
+    expect(categoryCardStyle(null, 'light')['--cat-accent']).toBeUndefined();
   });
 });

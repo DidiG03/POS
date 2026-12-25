@@ -32,19 +32,19 @@ export async function computeShiftPaidTotals(args: {
   const settings = await coreServices.readSettings().catch(() => ({}));
   const fiscalVatEnabled = isVatEnabledFromSettings(settings);
 
-  const sales = await prisma.order
-    .findMany({
-      where: {
-        status: 'PAID' as any,
-        userId: args.userId,
-        closedAt: { gte: args.openedAt, lte: args.closedAt },
-      } as any,
-      orderBy: { closedAt: 'asc' },
-      include: {
-        payments: { select: { method: true, amount: true, metaJson: true } },
-      },
-    })
-    .catch(() => []);
+  // Sales that cannot be read are an error: a slip saying 0 also told the
+  // admins that all the cash the waiter had counted was too much.
+  const sales = await prisma.order.findMany({
+    where: {
+      status: 'PAID' as any,
+      userId: args.userId,
+      closedAt: { gte: args.openedAt, lte: args.closedAt },
+    } as any,
+    orderBy: { closedAt: 'asc' },
+    include: {
+      payments: { select: { method: true, amount: true, metaJson: true } },
+    },
+  });
 
   let revenueVat = 0;
   let revenueGross = 0;
@@ -186,6 +186,17 @@ export async function finalizeShiftAfterClockOut(args: {
     userId: args.userId,
     openedAt: args.openedAt,
     closedAt: args.closedAt,
+  }).catch(async (e) => {
+    // Without the sales there is no slip, but the count must not be lost.
+    if (typeof args.cashCounted === 'number') {
+      await notifyAdminsAndActor({
+        type: 'SECURITY',
+        message:
+          `Cash count at clock-out (waiter #${args.userId}): counted ${args.cashCounted.toFixed(2)}. ` +
+          `The sales of the shift could not be read, so it was not compared.`,
+      }).catch(logIgnored('shiftSummary:cashCountNotice', undefined));
+    }
+    throw e;
   });
   if (args.autoClosed) {
     summary.autoClosed = true;

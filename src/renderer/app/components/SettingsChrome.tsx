@@ -112,10 +112,8 @@ export function KebabMenu({
           role="menuitem"
           disabled={item.disabled}
           className={cn(
-            'flex w-full cursor-pointer items-center gap-2.5 px-3 py-2 text-left text-[13px] hover:bg-white/[0.06] disabled:cursor-default disabled:opacity-50',
-            item.danger
-              ? 'text-rose-300 hover:bg-rose-500/10'
-              : 'text-gray-100',
+            'flex w-full cursor-pointer items-center gap-2.5 px-3 py-2 text-left text-ui hover:bg-white/[0.06] disabled:cursor-default disabled:opacity-50',
+            item.danger ? 'text-danger hover:bg-danger-soft' : 'text-gray-100',
           )}
           onClick={() => {
             setOpen(false);
@@ -171,11 +169,11 @@ export function SettingsHeader({
   return (
     <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
       <div className="min-w-0">
-        <h2 className="text-[17px] font-medium tracking-tight text-gray-100">
+        <h2 className="text-base font-medium tracking-tight text-gray-100">
           {title}
         </h2>
         {description ? (
-          <p className="mt-1.5 max-w-xl text-[12px] leading-relaxed text-gray-500">
+          <p className="mt-1.5 max-w-xl text-xs leading-relaxed text-gray-500">
             {description}
           </p>
         ) : null}
@@ -210,12 +208,10 @@ export function SettingsCard({
         <div className="flex items-start justify-between gap-3 border-b border-white/[0.06] px-4 py-2.5">
           <div className="min-w-0">
             {title != null ? (
-              <div className="text-[13px] font-medium text-gray-200">
-                {title}
-              </div>
+              <div className="text-ui font-medium text-gray-200">{title}</div>
             ) : null}
             {description ? (
-              <div className="mt-0.5 text-[12px] leading-relaxed text-gray-500">
+              <div className="mt-0.5 text-xs leading-relaxed text-gray-500">
                 {description}
               </div>
             ) : null}
@@ -225,7 +221,7 @@ export function SettingsCard({
           ) : null}
         </div>
       ) : description && title == null ? (
-        <div className="border-b border-white/7 px-4 py-3 text-[12px] leading-relaxed text-gray-500">
+        <div className="border-b border-white/7 px-4 py-3 text-xs leading-relaxed text-gray-500">
           {description}
         </div>
       ) : null}
@@ -254,9 +250,9 @@ export function SettingsToggleRow({
   return (
     <div className="flex items-center justify-between gap-3">
       <div className="min-w-0">
-        <div className="text-[13px] font-medium text-gray-100">{title}</div>
+        <div className="text-ui font-medium text-gray-100">{title}</div>
         {description ? (
-          <div className="mt-0.5 text-[12px] leading-relaxed text-gray-500">
+          <div className="mt-0.5 text-xs leading-relaxed text-gray-500">
             {description}
           </div>
         ) : null}
@@ -282,16 +278,16 @@ export function SettingsStatus({
 }) {
   const color =
     tone === 'ok'
-      ? 'text-emerald-300'
+      ? 'text-success'
       : tone === 'error'
-        ? 'text-rose-300'
+        ? 'text-danger'
         : tone === 'warn'
-          ? 'text-amber-200'
+          ? 'text-warning'
           : 'text-gray-400';
   return (
     <div
       className={cn(
-        'whitespace-pre-wrap text-[12px] leading-relaxed',
+        'whitespace-pre-wrap text-xs leading-relaxed',
         color,
         className,
       )}

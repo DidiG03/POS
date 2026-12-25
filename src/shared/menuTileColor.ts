@@ -112,17 +112,43 @@ export function menuTileFill(
   return lightenMenuTile(normalised);
 }
 
-/** Full-card fill for a category tile: pastel on paper, the hue itself when dark. */
+/**
+ * The category's colour as an icon colour that reads on the tile: lifted
+ * on dark tiles, deepened on light ones. Grey or missing colours give
+ * null, so the icon keeps the text colour.
+ */
+export function categoryAccent(
+  hex: string | null | undefined,
+  theme: PosUiTheme,
+): string | null {
+  const rgb = parseHexRgb(hex);
+  if (!rgb) return null;
+  // Chroma, not HSL saturation: dark slates such as the default #374151
+  // have high saturation but read as grey.
+  const chroma =
+    (Math.max(rgb.r, rgb.g, rgb.b) - Math.min(rgb.r, rgb.g, rgb.b)) / 255;
+  if (chroma < 0.2) return null;
+  const { h, s } = rgbToHsl(rgb.r, rgb.g, rgb.b);
+  const sat = clamp(s, 0.45, 0.85);
+  return toHex(hslToRgb(h, sat, theme === 'light' ? 0.4 : 0.66));
+}
+
+/**
+ * Category card: the same neutral tile as the items, with the category's
+ * colour only on its icon. Full-colour cards (hot pink next to bright
+ * green next to grey) read as random.
+ */
 export function categoryCardStyle(
   hex: string | null | undefined,
   theme: PosUiTheme,
-  fallback = FALLBACK_MENU_TILE_BG,
-): { backgroundColor: string; color: string } {
-  const backgroundColor = menuTileFill(hex, theme, fallback);
-  return {
-    backgroundColor,
-    color: readableTextOnHex(backgroundColor),
-  };
+  _fallback = FALLBACK_MENU_TILE_BG,
+): { backgroundColor: string; color: string; '--cat-accent'?: string } {
+  const accent = categoryAccent(hex, theme);
+  const base =
+    theme === 'light'
+      ? { backgroundColor: '#ffffff', color: '#0f172a' }
+      : { backgroundColor: '#1b2433', color: '#ffffff' };
+  return accent ? { ...base, '--cat-accent': accent } : base;
 }
 
 export function menuTileStyle(
@@ -136,10 +162,17 @@ export function menuTileStyle(
   border?: string;
   borderRadius: string;
 } {
-  const rgb = parseHexRgb(hex);
-  const raw = rgb ? String(hex) : fallback;
-  const strip = raw.startsWith('#') ? raw : `#${raw}`;
-  const boxShadow = `inset 0 -4px 0 0 ${strip}`;
+  // A thin left edge in the category's own colour, and only when it has
+  // one: the old 4px bottom strip read as a dated 3D button, and showed a
+  // grey bar on every uncoloured category.
+  // Same colour as the category's icon, and none for grey categories:
+  // a slate edge read as a heavy dark bar, worst on white tiles.
+  const accent = categoryAccent(hex, theme);
+  const hairline =
+    theme === 'light' ? 'rgba(15, 23, 42, 0.08)' : 'rgba(255, 255, 255, 0.06)';
+  const edge = accent ? `inset 3px 0 0 0 ${accent}, ` : '';
+  const boxShadow = `${edge}inset 0 0 0 1px ${hairline}`;
+  void fallback;
   if (theme === 'light') {
     return {
       backgroundColor: '#ffffff',

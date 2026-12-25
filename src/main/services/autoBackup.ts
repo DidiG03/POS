@@ -16,6 +16,7 @@ import { copyBackupTo, createDbBackupNow, getBackupsDir } from './dbBackups';
 import { coreServices } from './core';
 import { notifyAdminsAndActor } from './adminAlerts';
 import { logIgnored } from './logIgnored';
+import type { TillHealthText } from './tillHealth';
 
 export const AUTO_BACKUP_STATUS_KEY = 'backups:auto:last';
 export const AUTO_BACKUP_PREFIX = 'pos-auto';
@@ -97,18 +98,27 @@ export function autoBackupWarning(input: {
   config: AutoBackupConfig;
   status: AutoBackupStatus | null;
   now: number;
-}): string | null {
+}): TillHealthText | null {
   if (!input.config.enabled) return null;
   const s = input.status;
   if (s && !s.ok) {
-    return `The last automatic backup failed: ${s.error || 'unknown error'}. Check the backup folder in Settings › Backups.`;
+    const error = s.error || 'unknown error';
+    return {
+      message: `The last automatic backup failed: ${error}. Check the backup folder in Settings › Backups.`,
+      messageKey: 'tillHealth.autoBackupFailed',
+      messageParams: { error },
+    };
   }
   const lastOk = Date.parse(String(s?.lastOkAt || ''));
   // None yet: the first runs within minutes of switching them on.
   if (!Number.isFinite(lastOk)) return null;
   if (input.now - lastOk >= AUTO_BACKUP_STALE_MS) {
     const hours = Math.floor((input.now - lastOk) / 3_600_000);
-    return `No automatic backup has succeeded for ${hours} hours. Check Settings › Backups.`;
+    return {
+      message: `No automatic backup has succeeded for ${hours} hours. Check Settings › Backups.`,
+      messageKey: 'tillHealth.autoBackupStale',
+      messageParams: { count: hours },
+    };
   }
   return null;
 }
@@ -251,9 +261,4 @@ export function startAutoBackupSchedule(): void {
   setTimeout(tick, 2 * 60_000).unref?.();
   timer = setInterval(tick, CHECK_EVERY_MS);
   timer.unref?.();
-}
-
-export function stopAutoBackupSchedule(): void {
-  if (timer) clearInterval(timer);
-  timer = null;
 }

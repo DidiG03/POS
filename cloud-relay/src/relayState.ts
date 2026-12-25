@@ -55,7 +55,10 @@ export function checkPushBody(raw: unknown): PushCheck {
     if (!isRemoteId(d?.id) || seen.has(d.id)) {
       return { ok: false, status: 400, error: 'Bad device id' };
     }
-    if (typeof d.tokenHash !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(d.tokenHash)) {
+    if (
+      typeof d.tokenHash !== 'string' ||
+      !/^[A-Za-z0-9_-]{43}$/.test(d.tokenHash)
+    ) {
       return { ok: false, status: 400, error: 'Bad token hash' };
     }
     seen.add(d.id);
@@ -135,6 +138,43 @@ export async function deviceAllowed(
     diff |= hash.charCodeAt(i) ^ d.tokenHash.charCodeAt(i);
   }
   return diff === 0;
+}
+
+/** What the relay remembers about one open socket. */
+export interface SocketTag {
+  /** Null until the socket's first message proves which device it is. */
+  deviceId: string | null;
+  openedMs?: number;
+}
+
+/** Sockets of paired devices one venue may hold open. */
+export const MAX_DEVICE_SOCKETS = 40;
+/** Sockets that have not said which device they are. */
+export const MAX_WAITING_SOCKETS = 10;
+/** The app says so as soon as the socket opens. */
+export const SOCKET_AUTH_MS = 15_000;
+
+/**
+ * Room for one more socket. Anyone who knows a venue's id can open sockets
+ * and say nothing; those used to count like the owner's own and could fill
+ * the venue. Now they time out, and the oldest make way.
+ */
+export function roomForSocket(
+  open: (SocketTag | null)[],
+  nowMs: number,
+): { full: boolean; close: number[] } {
+  const paired = open.filter((t) => t?.deviceId).length;
+  if (paired >= MAX_DEVICE_SOCKETS) return { full: true, close: [] };
+  const age = (i: number) => nowMs - (open[i]?.openedMs ?? 0);
+  const waiting = open
+    .map((_, i) => i)
+    .filter((i) => !open[i]?.deviceId)
+    .sort((a, b) => age(b) - age(a));
+  const excess = waiting.length + 1 - MAX_WAITING_SOCKETS;
+  return {
+    full: false,
+    close: waiting.filter((i, n) => n < excess || age(i) > SOCKET_AUTH_MS),
+  };
 }
 
 /** Reads `Authorization: Bearer <deviceId>.<token>`. */

@@ -1,3 +1,4 @@
+import { KDS_AGE_LOOK, toneEdge, toneText } from './statusLook';
 /** Minutes on NEW tickets before the ticket turns amber (default). */
 export const KDS_TIMER_WARNING_MINUTES = 8;
 
@@ -87,26 +88,12 @@ export function kdsTimerUrgencyCardClass(urgency: KdsTimerUrgency): string {
 
 /** Tailwind classes for the live timer label on ticket cards. */
 export function kdsTimerUrgencyTextClass(urgency: KdsTimerUrgency): string {
-  switch (urgency) {
-    case 'fresh':
-      return 'text-emerald-400';
-    case 'warning':
-      return 'text-amber-400';
-    case 'late':
-      return 'text-rose-400';
-  }
+  return toneText(KDS_AGE_LOOK[urgency].tone);
 }
 
 /** Left-edge accent on NEW tickets when time is running long. */
 export function kdsTimerUrgencyCardAccent(urgency: KdsTimerUrgency): string {
-  switch (urgency) {
-    case 'fresh':
-      return '';
-    case 'warning':
-      return 'border-l-4 border-l-amber-500';
-    case 'late':
-      return 'border-l-4 border-l-rose-500';
-  }
+  return urgency === 'fresh' ? '' : toneEdge(KDS_AGE_LOOK[urgency].tone);
 }
 
 /**

@@ -156,5 +156,3 @@ export function createSecurityEventStore(deps: StoreDeps) {
     pendingCount: () => pending.length,
   };
 }
-
-export type SecurityEventStore = ReturnType<typeof createSecurityEventStore>;

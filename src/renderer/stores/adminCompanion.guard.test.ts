@@ -21,7 +21,7 @@ describe('standalone Admin companion', () => {
     expect(read('src/main/admin/entry.ts')).toContain('posHost=');
     expect(read('src/preload/admin.ts')).toContain('__ADMIN_APP__');
     expect(read('src/preload/admin.ts')).toContain('connectHost');
-    expect(read('src/preload/admin.ts')).toContain('httpHostForLocalPos');
+    expect(read('src/main/admin/entry.ts')).toContain('httpHostForLocalPos');
     expect(read('electron-builder.admin.yml')).toContain('com.codeorbit.admin');
     expect(read('electron-builder.admin.yml')).toContain('channel: admin');
     expect(read('electron-builder.admin.yml')).toContain(

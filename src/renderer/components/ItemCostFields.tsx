@@ -32,10 +32,10 @@ export function marginClassName(
   profit: number | null,
 ): string {
   if (profit == null || marginPct == null) return 'text-gray-500';
-  if (profit < 0) return 'text-rose-300';
-  if (marginPct >= 30) return 'text-emerald-300';
-  if (marginPct >= 10) return 'text-amber-300';
-  return 'text-rose-300';
+  if (profit < 0) return 'text-danger';
+  if (marginPct >= 30) return 'text-success';
+  if (marginPct >= 10) return 'text-warning';
+  return 'text-danger';
 }
 
 function parseMoney(raw: string): number {
@@ -109,7 +109,7 @@ export function ItemCostFields({
           {lines.map((line, idx) => (
             <div key={line.id} className="flex items-center gap-2">
               <Input
-                className="min-w-0 flex-1 text-[13px]"
+                className="min-w-0 flex-1 text-ui"
                 placeholder={
                   idx === 0
                     ? t('stockPanel.costLinePurchase')
@@ -120,7 +120,7 @@ export function ItemCostFields({
                 onChange={(e) => patchLine(line.id, { label: e.target.value })}
               />
               <Input
-                className="w-[7.5rem] shrink-0 text-[13px]"
+                className="w-[7.5rem] shrink-0 text-ui"
                 inputMode="decimal"
                 placeholder="0"
                 value={amountDraft[line.id] ?? ''}
@@ -224,12 +224,9 @@ function CostStat({
 }) {
   return (
     <div className="rounded-lg border border-white/10 bg-white/3 px-3 py-2">
-      <div className="text-[11px] text-gray-500">{label}</div>
+      <div className="text-2xs text-gray-500">{label}</div>
       <div
-        className={cn(
-          'mt-0.5 text-[14px] font-semibold tabular-nums',
-          className,
-        )}
+        className={cn('mt-0.5 text-sm font-semibold tabular-nums', className)}
       >
         {value}
       </div>

@@ -8,16 +8,18 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { newlyRed, type StatusLight } from '@shared/statusLights';
+import { LIGHT_LOOK, toneText } from '@shared/statusLook';
 
 const POLL_MS = 10_000;
 const SOUND_KEY = 'pos_status_sound';
 
-const LOOK = {
-  green: { shape: '●', cls: 'text-emerald-400' },
-  amber: { shape: '▲', cls: 'text-amber-400' },
-  red: { shape: '■', cls: 'text-red-400' },
-  off: { shape: '○', cls: 'text-[color:var(--pos-fg-muted)]' },
-} as const;
+/** Shape and colour per light, from the shared status table. */
+const LOOK = Object.fromEntries(
+  Object.entries(LIGHT_LOOK).map(([k, v]) => [
+    k,
+    { shape: v.icon, cls: toneText(v.tone) },
+  ]),
+) as Record<keyof typeof LIGHT_LOOK, { shape: string; cls: string }>;
 
 function readSound(): boolean {
   try {
@@ -112,7 +114,7 @@ export const StatusLights = memo(function StatusLights({
           type="button"
           data-key={l.key}
           data-level={l.level}
-          className="flex items-center gap-0.5 rounded px-1 py-0.5 text-[11px] hover:bg-[var(--pos-hover)]"
+          className="flex items-center gap-0.5 rounded px-1 py-0.5 text-2xs hover:bg-[var(--pos-hover)]"
           title={`${t(`status.light.${l.key}`)}: ${l.message}`}
           aria-label={`${t(`status.light.${l.key}`)}: ${t(`status.level.${l.level}`)}. ${l.message}`}
           onClick={() => setOpen((o) => (o === l.key ? null : l.key))}
@@ -129,7 +131,7 @@ export const StatusLights = memo(function StatusLights({
         <button
           type="button"
           data-testid="review-badge"
-          className="ml-1 rounded-full bg-red-500 px-1.5 text-[11px] font-bold text-white"
+          className="ml-1 rounded-full bg-danger px-1.5 text-2xs font-bold text-white"
           title={t('status.reviewsBadge', { count: reviews })}
           aria-label={t('status.reviewsBadge', { count: reviews })}
           onClick={() => (onOpenReviews ? onOpenReviews() : setOpen('fiscal'))}
@@ -141,7 +143,7 @@ export const StatusLights = memo(function StatusLights({
         <div
           role="dialog"
           aria-label={t(`status.light.${current.key}`)}
-          className="absolute right-0 top-full z-50 mt-1 w-72 rounded-lg border border-white/10 bg-[var(--pos-surface,#111)] p-3 text-[13px] shadow-xl"
+          className="absolute right-0 top-full z-50 mt-1 w-72 rounded-lg border border-white/10 bg-[var(--pos-surface,#111)] p-3 text-ui shadow-xl"
         >
           <div className="font-semibold">
             <span aria-hidden className={LOOK[current.level].cls}>
@@ -152,14 +154,14 @@ export const StatusLights = memo(function StatusLights({
           </div>
           <div className="mt-1">{current.message}</div>
           {current.details.length ? (
-            <ul className="mt-1 list-disc pl-4 text-[12px] text-[color:var(--pos-fg-muted)]">
+            <ul className="mt-1 list-disc pl-4 text-xs text-[color:var(--pos-fg-muted)]">
               {current.details.map((d) => (
                 <li key={d}>{d}</li>
               ))}
             </ul>
           ) : null}
           {current.fix ? (
-            <div className="mt-2 text-[12px]">
+            <div className="mt-2 text-xs">
               <b>{t('status.whatToDo')}</b> {current.fix}
             </div>
           ) : null}
@@ -173,12 +175,10 @@ export const StatusLights = memo(function StatusLights({
                 {t('status.openReviews', { count: reviews })}
               </button>
             ) : (
-              <div className="mt-2 text-[12px]">
-                {t('status.reviewsInAdmin')}
-              </div>
+              <div className="mt-2 text-xs">{t('status.reviewsInAdmin')}</div>
             )
           ) : null}
-          <label className="mt-3 flex items-center gap-2 text-[12px] text-[color:var(--pos-fg-muted)]">
+          <label className="mt-3 flex items-center gap-2 text-xs text-[color:var(--pos-fg-muted)]">
             <input
               type="checkbox"
               checked={sound}

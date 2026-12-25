@@ -24,7 +24,15 @@ async function showBox(opts: MessageBoxOpts): Promise<{ response: number }> {
     | undefined;
   if (adminApp?.showMessageBox) return adminApp.showMessageBox(opts);
   if ((opts.buttons?.length || 0) > 1) {
-    return { response: window.confirm(opts.detail || opts.message) ? 0 : 1 };
+    const { confirm } = await import('../components/ui/confirm');
+    return {
+      response: (await confirm({
+        title: opts.message,
+        body: opts.detail,
+      }))
+        ? 0
+        : 1,
+    };
   }
   window.alert([opts.message, opts.detail].filter(Boolean).join('\n\n'));
   return { response: 0 };

@@ -219,7 +219,7 @@ function SortableGroup({
           >
             {title}
             {active ? (
-              <span className="block text-[11px] font-normal text-gray-400">
+              <span className="block text-2xs font-normal text-gray-400">
                 {activeHint}
               </span>
             ) : null}
@@ -244,7 +244,7 @@ function SortableGroup({
         {canFire ? (
           <button
             type="button"
-            className="shrink-0 text-xs font-semibold px-2 py-1 rounded bg-blue-600 hover:bg-blue-700 disabled:opacity-50 whitespace-nowrap"
+            className="shrink-0 text-xs font-semibold px-2 py-1 rounded bg-accent-strong hover:bg-accent-strong/85 disabled:opacity-50 whitespace-nowrap"
             disabled={fireDisabled}
             onClick={(e) => {
               e.stopPropagation();
@@ -479,7 +479,7 @@ export const TicketCourseBoard = memo(function TicketCourseBoard({
               <div className="text-sm font-semibold py-1 px-1">
                 {t('order.drinksSection')}
               </div>
-              <div className="text-[11px] font-normal text-gray-400 px-1 pb-1">
+              <div className="text-2xs font-normal text-gray-400 px-1 pb-1">
                 {t('order.drinksSectionHint')}
               </div>
             </div>

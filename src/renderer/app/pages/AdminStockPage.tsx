@@ -13,6 +13,7 @@ import { reportAppError } from '../../utils/reportAppError';
 import { cn } from '../../components/ui/cn';
 import { useCostVat } from '../../utils/costVat';
 import { useLicenseCapabilities } from '../../stores/licenseCapabilities';
+import { errorMessage } from '../../utils/errorMessage';
 
 export default function AdminStockPage() {
   const { t } = useTranslation();
@@ -30,7 +31,7 @@ export default function AdminStockPage() {
       const data = await window.api.menu.listCategoriesWithItems();
       setCategories((data as StockPanelMenuCategory[]) || []);
     } catch (e: any) {
-      setErr(e?.message || t('stockPanel.loadFailed'));
+      setErr(errorMessage(e, t('stockPanel.loadFailed')));
       reportAppError(e, {
         fallback: t('stockPanel.loadFailed'),
         key: 'stock.load',
@@ -47,7 +48,7 @@ export default function AdminStockPage() {
         if (!cancelled) setCategories((data as StockPanelMenuCategory[]) || []);
       } catch (e: any) {
         if (!cancelled) {
-          setErr(e?.message || t('stockPanel.loadFailed'));
+          setErr(errorMessage(e, t('stockPanel.loadFailed')));
           reportAppError(e, {
             fallback: t('stockPanel.loadFailed'),
             key: 'stock.load',
@@ -154,7 +155,7 @@ export default function AdminStockPage() {
             <div
               className={cn(
                 'admin-metric-value',
-                totals.low === 0 ? 'is-quiet' : 'text-amber-300',
+                totals.low === 0 ? 'is-quiet' : 'text-warning',
               )}
             >
               {totals.low}
@@ -167,7 +168,7 @@ export default function AdminStockPage() {
             <div
               className={cn(
                 'admin-metric-value',
-                totals.out === 0 ? 'is-quiet' : 'text-rose-300',
+                totals.out === 0 ? 'is-quiet' : 'text-danger',
               )}
             >
               {totals.out}
@@ -198,8 +199,8 @@ export default function AdminStockPage() {
                     valueTotals.withCost === 0
                       ? 'is-quiet'
                       : valueTotals.stockProfit < 0
-                        ? 'text-rose-300'
-                        : 'text-emerald-300',
+                        ? 'text-danger'
+                        : 'text-success',
                   )}
                 >
                   {formatCostMoney(valueTotals.stockProfit, currency)}
@@ -211,15 +212,15 @@ export default function AdminStockPage() {
       </section>
 
       {err && (
-        <div className="flex items-start gap-2 text-[13px] text-rose-200">
-          <IconAlert className="pos-icon mt-px shrink-0 text-rose-400" />
+        <div className="flex items-start gap-2 text-ui text-danger">
+          <IconAlert className="pos-icon mt-px shrink-0 text-danger" />
           <span className="min-w-0">{err}</span>
         </div>
       )}
 
       {billingPaused && (
-        <div className="flex items-start gap-2 text-[13px] text-amber-200">
-          <IconAlert className="pos-icon mt-px shrink-0 text-amber-400" />
+        <div className="flex items-start gap-2 text-ui text-warning">
+          <IconAlert className="pos-icon mt-px shrink-0 text-warning" />
           <span className="min-w-0">{t('stockPanel.billingPaused')}</span>
         </div>
       )}
@@ -243,7 +244,7 @@ export default function AdminStockPage() {
                   } as any);
                   await reload();
                 } catch (e: any) {
-                  setErr(e?.message || t('stockPanel.saveFailed'));
+                  setErr(errorMessage(e, t('stockPanel.saveFailed')));
                   throw e;
                 } finally {
                   setSaving(false);
@@ -267,7 +268,7 @@ export default function AdminStockPage() {
             await window.api.menu.updateItem(payload as any);
             await reload();
           } catch (e: any) {
-            setErr(e?.message || t('stockPanel.saveFailed'));
+            setErr(errorMessage(e, t('stockPanel.saveFailed')));
             reportAppError(e, {
               fallback: t('stockPanel.saveFailed'),
               key: `stock.save:${itemId}`,

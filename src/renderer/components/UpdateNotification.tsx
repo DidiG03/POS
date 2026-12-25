@@ -1,12 +1,15 @@
 import React, { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { UpdateStatusDTO } from '@shared/ipc';
 import i18n from '../i18n/config';
+import { confirm } from './ui/confirm';
 import { SpinnerGlyph } from './SpinnerGlyph';
 import {
   downloadFleetUpdates,
   installFleetUpdates,
   isAdminCompanion,
 } from '../utils/fleetUpdate';
+import { errorMessage } from '../utils/errorMessage';
 
 interface UpdateEvent {
   event: string;
@@ -16,7 +19,14 @@ interface UpdateEvent {
 const CHECK_POLL_MS = 10_000;
 const CHECK_GIVE_UP_MS = 2 * 60_000;
 
+// The card is a solid green or blue, so what sits on it is white or
+// outlined: in the card's own colour a button has no edge.
+const MAIN_BUTTON = 'rounded bg-white font-medium hover:bg-white/90';
+const LATER_BUTTON = 'rounded border border-white/70 hover:bg-black/15';
+const ERROR_BOX = 'mt-2 rounded bg-white p-2 text-xs text-danger-strong';
+
 export function UpdateNotification() {
+  const { t } = useTranslation();
   const [status, setStatus] = useState<UpdateStatusDTO | null>(null);
   const [downloadProgress, setDownloadProgress] = useState<number | null>(null);
   const [isChecking, setIsChecking] = useState(false);
@@ -73,7 +83,7 @@ export function UpdateNotification() {
           break;
         case 'error':
           setIsChecking(false);
-          setError(data?.message || 'Update error');
+          setError(data?.message || i18n.t('updater.error'));
           break;
       }
     };
@@ -146,12 +156,17 @@ export function UpdateNotification() {
         setError(result.error);
       }
     } catch (e: any) {
-      setError(e?.message || 'Failed to download update');
+      setError(errorMessage(e, t('updater.downloadFailed')));
     }
   };
 
   const handleInstall = async () => {
-    if (!confirm('The app will restart to install the update. Continue?')) {
+    if (
+      !(await confirm({
+        title: t('updater.restartConfirm'),
+        confirmLabel: t('updater.install'),
+      }))
+    ) {
       return;
     }
     try {
@@ -167,7 +182,7 @@ export function UpdateNotification() {
       const result: any = await window.api.updater.installUpdate();
       if (result?.error) setError(String(result.error));
     } catch (e: any) {
-      setError(e?.message || 'Failed to install update');
+      setError(errorMessage(e, t('updater.installFailed')));
     }
   };
 
@@ -175,37 +190,35 @@ export function UpdateNotification() {
   // downloaded and will install itself unless staff postpone it.
   if (autoInstall) {
     return (
-      <div className="pos-toast-anchor fixed right-4 bg-green-600 text-white rounded-lg shadow-lg p-4 max-w-[min(28rem,calc(100vw-1.5rem))] z-50">
+      <div className="pos-toast-anchor fixed right-4 bg-success-strong text-white rounded-lg shadow-lg p-4 max-w-[min(28rem,calc(100vw-1.5rem))] z-50">
         <div className="flex items-start justify-between gap-4">
           <div className="flex-1">
-            <h3 className="font-semibold mb-1">Updating automatically</h3>
-            <p className="text-sm text-green-100 mb-3">
+            <h3 className="font-semibold mb-1">{t('updater.autoTitle')}</h3>
+            <p className="text-sm text-success-on mb-3">
               {autoInstall.version
-                ? `Version ${autoInstall.version} is ready. `
-                : 'Update ready. '}
-              Restarting to install in {secondsLeft}s.
+                ? t('updater.autoBodyVersion', {
+                    version: autoInstall.version,
+                    seconds: secondsLeft,
+                  })
+                : t('updater.autoBody', { seconds: secondsLeft })}
             </p>
             <div className="flex gap-2">
               <button
                 onClick={handleInstall}
-                className="px-4 py-2 bg-green-700 hover:bg-green-800 rounded font-medium"
+                className={`${MAIN_BUTTON} px-4 py-2 text-success-strong`}
               >
-                Install now
+                {t('updater.installNow')}
               </button>
               <button
                 onClick={handleDeferAutoInstall}
-                className="px-4 py-2 bg-green-500 hover:bg-green-600 rounded"
+                className={`${LATER_BUTTON} px-4 py-2`}
               >
-                Later
+                {t('updater.later')}
               </button>
             </div>
           </div>
         </div>
-        {error && (
-          <div className="mt-2 text-xs text-red-200 bg-red-900/30 rounded p-2">
-            {error}
-          </div>
-        )}
+        {error && <div className={ERROR_BOX}>{error}</div>}
       </div>
     );
   }
@@ -218,17 +231,19 @@ export function UpdateNotification() {
   // Show update available notification
   if (status?.hasUpdate && !status.downloaded) {
     return (
-      <div className="pos-toast-anchor fixed right-4 bg-blue-600 text-white rounded-lg shadow-lg p-4 max-w-[min(28rem,calc(100vw-1.5rem))] z-50">
+      <div className="pos-toast-anchor fixed right-4 bg-accent-strong text-white rounded-lg shadow-lg p-4 max-w-[min(28rem,calc(100vw-1.5rem))] z-50">
         <div className="flex items-start justify-between gap-4">
           <div className="flex-1">
-            <h3 className="font-semibold mb-1">Update Available</h3>
-            <p className="text-sm text-blue-100 mb-2">
-              Version {status.updateInfo?.version} is available
+            <h3 className="font-semibold mb-1">{t('updater.available')}</h3>
+            <p className="text-sm text-accent-on mb-2">
+              {t('updater.versionAvailable', {
+                version: status.updateInfo?.version,
+              })}
             </p>
             {status.updateInfo?.releaseNotes && (
-              <details className="text-xs text-blue-100 mb-2">
+              <details className="text-xs text-accent-on mb-2">
                 <summary className="cursor-pointer hover:text-white">
-                  Release notes
+                  {t('updater.releaseNotes')}
                 </summary>
                 <div className="mt-2 whitespace-pre-wrap">
                   {status.updateInfo.releaseNotes}
@@ -238,24 +253,20 @@ export function UpdateNotification() {
             <div className="flex gap-2">
               <button
                 onClick={handleDownload}
-                className="px-3 py-1.5 bg-blue-700 hover:bg-blue-800 rounded text-sm font-medium"
+                className={`${MAIN_BUTTON} px-3 py-1.5 text-sm text-accent-strong`}
               >
-                Download
+                {t('updater.download')}
               </button>
               <button
                 onClick={() => setStatus(null)}
-                className="px-3 py-1.5 bg-blue-500 hover:bg-blue-600 rounded text-sm"
+                className={`${LATER_BUTTON} px-3 py-1.5 text-sm`}
               >
-                Later
+                {t('updater.later')}
               </button>
             </div>
           </div>
         </div>
-        {error && (
-          <div className="mt-2 text-xs text-red-200 bg-red-900/30 rounded p-2">
-            {error}
-          </div>
-        )}
+        {error && <div className={ERROR_BOX}>{error}</div>}
       </div>
     );
   }
@@ -263,17 +274,17 @@ export function UpdateNotification() {
   // Show download progress
   if (downloadProgress !== null) {
     return (
-      <div className="pos-toast-anchor fixed right-4 bg-blue-600 text-white rounded-lg shadow-lg p-4 max-w-[min(28rem,calc(100vw-1.5rem))] z-50">
+      <div className="pos-toast-anchor fixed right-4 bg-accent-strong text-white rounded-lg shadow-lg p-4 max-w-[min(28rem,calc(100vw-1.5rem))] z-50">
         <div className="flex items-center gap-3">
           <div className="flex-1">
-            <h3 className="font-semibold mb-1">Downloading Update</h3>
-            <div className="w-full bg-blue-700 rounded-full h-2 mb-2">
+            <h3 className="font-semibold mb-1">{t('updater.downloading')}</h3>
+            <div className="w-full bg-black/25 rounded-full h-2 mb-2">
               <div
-                className="bg-blue-300 h-2 rounded-full transition-all duration-300"
+                className="bg-white h-2 rounded-full transition-all duration-300"
                 style={{ width: `${downloadProgress}%` }}
               />
             </div>
-            <p className="text-xs text-blue-100">
+            <p className="text-xs text-accent-on">
               {Math.round(downloadProgress)}%
             </p>
           </div>
@@ -285,26 +296,25 @@ export function UpdateNotification() {
   // Show update downloaded notification
   if (status?.downloaded) {
     return (
-      <div className="pos-toast-anchor fixed right-4 bg-green-600 text-white rounded-lg shadow-lg p-4 max-w-[min(28rem,calc(100vw-1.5rem))] z-50">
+      <div className="pos-toast-anchor fixed right-4 bg-success-strong text-white rounded-lg shadow-lg p-4 max-w-[min(28rem,calc(100vw-1.5rem))] z-50">
         <div className="flex items-start justify-between gap-4">
           <div className="flex-1">
-            <h3 className="font-semibold mb-1">Update Ready to Install</h3>
-            <p className="text-sm text-green-100 mb-3">
-              Version {status.updateInfo?.version} has been downloaded. The app
-              will restart to install.
+            <h3 className="font-semibold mb-1">{t('updater.ready')}</h3>
+            <p className="text-sm text-success-on mb-3">
+              {t('updater.readyBody', { version: status.updateInfo?.version })}
             </p>
             <div className="flex gap-2">
               <button
                 onClick={handleInstall}
-                className="px-4 py-2 bg-green-700 hover:bg-green-800 rounded font-medium"
+                className={`${MAIN_BUTTON} px-4 py-2 text-success-strong`}
               >
-                Install & Restart
+                {t('updater.install')}
               </button>
               <button
                 onClick={() => setStatus(null)}
-                className="px-4 py-2 bg-green-500 hover:bg-green-600 rounded"
+                className={`${LATER_BUTTON} px-4 py-2`}
               >
-                Later
+                {t('updater.later')}
               </button>
             </div>
           </div>
@@ -319,7 +329,7 @@ export function UpdateNotification() {
       <div className="pos-toast-anchor fixed right-4 bg-gray-700 text-white rounded-lg shadow-lg p-3 max-w-[min(24rem,calc(100vw-1.5rem))] z-50">
         <div className="flex items-center gap-2">
           <SpinnerGlyph className="size-4 text-white" />
-          <span className="text-sm">Checking for updates...</span>
+          <span className="text-sm">{t('updater.checking')}</span>
         </div>
       </div>
     );

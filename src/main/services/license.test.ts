@@ -65,6 +65,29 @@ beforeEach(() => {
   }
 });
 
+describe('the saved licence file', () => {
+  const file = path.join(dir, 'license.json');
+
+  it('reads the complete new copy when a power cut stopped the swap', () => {
+    save();
+    fs.renameSync(file, `${file}.tmp`);
+    clearStoredLicenseCacheForTests();
+    expect(readStoredLicense()?.key).toBe('OT-KEY');
+    fs.unlinkSync(`${file}.tmp`);
+  });
+
+  it('keeps the licence when a new check cannot be saved', () => {
+    save();
+    vi.spyOn(fs, 'writeSync').mockImplementationOnce(() => {
+      throw Object.assign(new Error('no space left'), { code: 'ENOSPC' });
+    });
+    expect(() => save({ key: 'OTHER' })).toThrow('no space left');
+    clearStoredLicenseCacheForTests();
+    expect(readStoredLicense()?.key).toBe('OT-KEY');
+    fs.rmSync(`${file}.tmp`, { force: true });
+  });
+});
+
 describe('getLicenseStatus', () => {
   it('answers from a recent check without calling the billing server', async () => {
     save();

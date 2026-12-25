@@ -12,6 +12,7 @@
  */
 import { app, BrowserWindow, dialog, ipcMain } from 'electron';
 import { buildLanHttpUrl } from '@shared/lanHost';
+import { httpHostForLocalPos } from '@shared/localPosHost';
 import { dirname, join, basename, resolve as resolvePath } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import fs from 'node:fs';
@@ -32,6 +33,7 @@ import {
   forgetCompanionTills,
   registerCompanionLanIpc,
 } from '../services/companionLanProxy';
+import { localAddresses } from '../services/localAddresses';
 import { installWindowGuards } from '../services/windowGuards';
 import { startAppLog } from '../services/appLog';
 
@@ -175,7 +177,7 @@ function createWindow(): void {
       preload: PRELOAD_PATH,
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
       devTools: isDev,
     },
   });
@@ -228,8 +230,14 @@ ipcMain.handle('adminApp:showMessageBox', async (_e, opts) => {
 
 ipcMain.handle('adminApp:getConfig', () => readConfig());
 
+// Read by the preload before the page starts. `connectHost`: the till on this
+// same computer is reached through loopback, so it needs no pairing.
 ipcMain.on('adminApp:getConfigSync', (event) => {
-  event.returnValue = readConfig();
+  const cfg = readConfig();
+  event.returnValue = cfg && {
+    ...cfg,
+    connectHost: httpHostForLocalPos(cfg.host, localAddresses()),
+  };
 });
 
 ipcMain.handle('adminApp:saveConfig', async (_e, payload) => {

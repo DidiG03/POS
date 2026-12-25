@@ -29,7 +29,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { prisma } from '@db/client';
+import { prisma, withSingleConnection } from '@db/client';
+import { withSqliteRetry } from '@db/sqliteBusy';
 
 export interface MigrationResult {
   /** Migrations executed during this run. */
@@ -41,6 +42,21 @@ export interface MigrationResult {
   /** Total migrations already recorded before this run. */
   alreadyApplied: number;
 }
+
+interface SqlRunner {
+  $executeRawUnsafe(sql: string, ...args: unknown[]): Promise<number>;
+}
+
+/** The part of a Prisma client a migration uses. */
+interface SqlClient extends SqlRunner {
+  $transaction<T>(
+    work: (tx: SqlRunner) => Promise<T>,
+    options: { maxWait: number; timeout: number },
+  ): Promise<T>;
+}
+
+/** Rebuilding a year of sales on a slow disk takes far longer than a sale. */
+const MIGRATION_TRANSACTION = { maxWait: 30_000, timeout: 30 * 60_000 };
 
 const PRISMA_MIGRATIONS_DDL = `
 CREATE TABLE IF NOT EXISTS "_prisma_migrations" (
@@ -162,11 +178,12 @@ async function readAppliedMigrations(): Promise<Set<string>> {
 }
 
 async function recordMigration(
+  tx: SqlRunner,
   name: string,
   checksum: string,
   steps: number,
 ): Promise<void> {
-  await prisma.$executeRawUnsafe(
+  await tx.$executeRawUnsafe(
     `INSERT INTO "_prisma_migrations"
        ("id", "checksum", "finished_at", "migration_name", "started_at", "applied_steps_count")
      VALUES (?, ?, current_timestamp, ?, current_timestamp, ?)`,
@@ -175,6 +192,46 @@ async function recordMigration(
     name,
     steps,
   );
+}
+
+/**
+ * Apply one migration and record it: both, or neither.
+ *
+ * One statement at a time, a file that failed halfway left the earlier ones
+ * in place but the migration unrecorded. The next boot replayed it against a
+ * half-changed schema and could take it for done, and days later a screen
+ * crashed on a missing column.
+ *
+ * Foreign keys are off meanwhile. A migration that rebuilds a table drops
+ * the old one, and with foreign keys on, SQLite then also blanks every
+ * `ON DELETE SET NULL` column pointing at it: rebuilding `User` would take
+ * the waiter off every sale. The migration files do switch them off, but
+ * inside a transaction SQLite ignores that.
+ */
+async function applyMigration(
+  db: SqlClient,
+  name: string,
+  contents: string,
+): Promise<{ statements: number; changed: boolean }> {
+  const statements = splitSqlStatements(contents);
+  await db.$executeRawUnsafe('PRAGMA foreign_keys=OFF');
+  try {
+    return await db.$transaction(async (tx) => {
+      let changed = false;
+      for (const statement of statements) {
+        try {
+          await tx.$executeRawUnsafe(statement);
+          changed = true;
+        } catch (e) {
+          if (!isAlreadySatisfied(e)) throw e;
+        }
+      }
+      await recordMigration(tx, name, checksumOf(contents), statements.length);
+      return { statements: statements.length, changed };
+    }, MIGRATION_TRANSACTION);
+  } finally {
+    await db.$executeRawUnsafe('PRAGMA foreign_keys=ON');
+  }
 }
 
 /**
@@ -235,77 +292,27 @@ export async function runPendingMigrations(
       break;
     }
 
-    const statements = splitSqlStatements(contents);
-    let executed = 0;
-    let convergedOnly = true;
-    let failure: string | null = null;
-
-    // One migration, one transaction. Applying the statements one at a time
-    // in autocommit meant a file that failed halfway left the earlier DDL
-    // committed but the migration unrecorded, so the next boot replayed it
-    // against a half-changed schema and could converge it to "applied" with
-    // the remaining statements never having run. That leaves a database whose
-    // shape nobody can reason about, and it surfaces as a screen crashing on
-    // a missing column days later. This mirrors `prisma migrate deploy`,
-    // which is what the shipped seed database is built with.
-    let inTransaction = false;
+    let outcome: Awaited<ReturnType<typeof applyMigration>>;
     try {
-      await prisma.$executeRawUnsafe('BEGIN');
-      inTransaction = true;
-    } catch (e: any) {
-      // An engine that will not start a transaction still gets the migration
-      // applied — the old, non-atomic behaviour is better than not upgrading.
-      console.warn(
-        `[migrator] Could not open a transaction for ${name}: ${e?.message || e}`,
+      outcome = await withSingleConnection((db) =>
+        withSqliteRetry(() => applyMigration(db, name, contents)),
       );
-    }
-
-    for (const statement of statements) {
-      try {
-        await prisma.$executeRawUnsafe(statement);
-        executed += 1;
-        convergedOnly = false;
-      } catch (e: any) {
-        if (isAlreadySatisfied(e)) {
-          executed += 1;
-          continue;
-        }
-        failure = String(e?.message || e);
-        break;
-      }
-    }
-
-    // Bookkeeping joins the same transaction, so "schema changed" and
-    // "migration recorded" can never disagree.
-    if (!failure) {
-      try {
-        await recordMigration(name, checksumOf(contents), executed);
-      } catch (e: any) {
-        failure = `bookkeeping write failed: ${e?.message || e}`;
-      }
-    }
-
-    if (inTransaction) {
-      try {
-        await prisma.$executeRawUnsafe(failure ? 'ROLLBACK' : 'COMMIT');
-      } catch (e: any) {
-        if (!failure) failure = `commit failed: ${e?.message || e}`;
-      }
-    }
-
-    if (failure) {
+    } catch (e: any) {
       // Leave it unrecorded so the next boot retries from a clean schema.
-      result.failed = { name, error: failure };
-      console.error(`[migrator] Migration ${name} failed: ${failure}`);
+      const error = String(e?.message || e);
+      result.failed = { name, error };
+      console.error(`[migrator] Migration ${name} failed: ${error}`);
       break;
     }
 
-    if (convergedOnly && statements.length > 0) {
+    if (outcome.statements > 0 && !outcome.changed) {
       result.converged.push(name);
       console.log(`[migrator] ${name} was already present; recorded.`);
     } else {
       result.applied.push(name);
-      console.log(`[migrator] Applied ${name} (${executed} statement(s)).`);
+      console.log(
+        `[migrator] Applied ${name} (${outcome.statements} statement(s)).`,
+      );
     }
   }
 

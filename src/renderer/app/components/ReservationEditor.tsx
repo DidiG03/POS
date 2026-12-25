@@ -21,6 +21,7 @@ import {
 } from '../../components/ui';
 import { occupancyOverlapsInstant } from '@shared/tableOccupancy';
 import { reportAppError } from '../../utils/reportAppError';
+import { errorMessage } from '../../utils/errorMessage';
 
 export type ReservationEditorProps = {
   open: boolean;
@@ -105,18 +106,6 @@ function timeFromIso(iso: string): string {
     ':' +
     String(d.getMinutes()).padStart(2, '0')
   );
-}
-
-// Electron's ipcRenderer wraps thrown main-process errors with a verbose
-// prefix like `Error invoking remote method 'reservations:create': Error: …`.
-// Strip it so the user only sees our friendly message text.
-function cleanErrorMessage(e: any, fallback: string): string {
-  const raw = String(e?.message || e || '').trim();
-  if (!raw) return fallback;
-  const m = raw.match(
-    /Error invoking remote method '[^']+':\s*(?:Error:\s*)?(.*)$/s,
-  );
-  return (m ? m[1] : raw).trim() || fallback;
 }
 
 function mapReservationConflict(
@@ -390,7 +379,7 @@ export default function ReservationEditor({
       onClose();
     } catch (e: any) {
       const msg = mapReservationConflict(
-        cleanErrorMessage(e, t('reservations.saveFailed')),
+        errorMessage(e, t('reservations.saveFailed')),
         t,
       );
       setError(msg);
@@ -413,7 +402,7 @@ export default function ReservationEditor({
       onDeleted?.(initial.id);
       onClose();
     } catch (e: any) {
-      setError(cleanErrorMessage(e, t('reservations.deleteFailed')));
+      setError(errorMessage(e, t('reservations.deleteFailed')));
       reportAppError(e, {
         fallback: t('reservations.deleteFailed'),
         key: 'reservations.delete',
@@ -641,9 +630,7 @@ export default function ReservationEditor({
             />
           </Field>
 
-          {error ? (
-            <div className="text-[13px] text-rose-300">{error}</div>
-          ) : null}
+          {error ? <div className="text-ui text-danger">{error}</div> : null}
         </div>
       </Modal>
 

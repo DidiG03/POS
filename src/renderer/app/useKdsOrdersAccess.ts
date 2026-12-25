@@ -7,10 +7,23 @@ export type KdsOrdersAccess = 'loading' | 'yes' | 'no';
  * Waiter-station Orders tab: restaurant KDS license AND admin master switch.
  * Missing `kds.enabled` stays on (same as kitchen routing).
  */
+/**
+ * The switch's last known value, for this app session. Every visit to the
+ * Orders tab used to start from "unknown" and paint the full-page loader
+ * until settings came back; now it opens at once and re-checks behind.
+ */
+let lastMasterOn: boolean | null = null;
+
 export function useKdsOrdersAccess(): KdsOrdersAccess {
   const hydrated = useLicenseCapabilities((s) => s.hydrated);
   const hasKds = useLicenseCapabilities((s) => s.hasKds);
-  const [masterOn, setMasterOn] = useState<boolean | null>(null);
+  const [masterOn, setMasterOnState] = useState<boolean | null>(
+    () => lastMasterOn,
+  );
+  const setMasterOn = (v: boolean) => {
+    lastMasterOn = v;
+    setMasterOnState(v);
+  };
 
   useEffect(() => {
     if (!hydrated) return;

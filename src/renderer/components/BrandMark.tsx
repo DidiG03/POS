@@ -14,15 +14,15 @@ const ICON: Record<BrandSize, string> = {
 };
 
 const TITLE: Record<BrandSize, string> = {
-  sm: 'text-[13px] leading-tight',
-  md: 'text-[15px] leading-tight',
-  lg: 'text-[18px] leading-tight',
+  sm: 'text-ui leading-tight',
+  md: 'text-md leading-tight',
+  lg: 'text-lg leading-tight',
 };
 
 const SUB: Record<BrandSize, string> = {
-  sm: 'text-[11px]',
-  md: 'text-[11px]',
-  lg: 'text-[12px]',
+  sm: 'text-2xs',
+  md: 'text-2xs',
+  lg: 'text-xs',
 };
 
 /** Circular OneTap mark — rings on a blue disc, no square backdrop. */

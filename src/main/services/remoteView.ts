@@ -32,6 +32,7 @@ import {
   type RemoteSnapshot,
 } from '@shared/remoteView';
 import { APP_VERSION } from '@shared/appVersion';
+import { AsyncMutex } from '@shared/asyncMutex';
 import { isVatEnabledFromSettings } from '@shared/vatFromFiscal';
 import { coreServices } from './core';
 import { readStoredLicense } from './license';
@@ -57,6 +58,12 @@ export interface RemoteDevice {
 interface RemoteViewState {
   enabled: boolean;
   devices: RemoteDevice[];
+  /**
+   * The device list changed and the relay has not confirmed it yet. Kept
+   * with the list: a device removed while the internet was down could go on
+   * reading the last snapshot if the till was restarted before it was back.
+   */
+  relayOutdated?: boolean;
 }
 
 export interface RemoteViewStatus {
@@ -119,7 +126,11 @@ function cleanState(raw: unknown): RemoteViewState {
           typeof d.tokenHash === 'string',
       )
     : [];
-  return { enabled: r.enabled === true, devices };
+  return {
+    enabled: r.enabled === true,
+    devices,
+    ...(r.relayOutdated === true ? { relayOutdated: true } : {}),
+  };
 }
 
 async function readState(): Promise<RemoteViewState> {
@@ -134,6 +145,23 @@ async function writeState(next: RemoteViewState): Promise<void> {
     update: { valueJson: next as any },
   });
 }
+
+/** One change at a time: two pairings at once kept only the second device. */
+const stateLock = new AsyncMutex();
+
+/** Read, change and save the state. `null` from `change` saves nothing. */
+async function changeState(
+  change: (state: RemoteViewState) => RemoteViewState | null,
+): Promise<boolean> {
+  return stateLock.runExclusive(async () => {
+    const next = change(await readState());
+    if (next) await writeState(next);
+    return next !== null;
+  });
+}
+
+const deviceIds = (devices: RemoteDevice[]): string =>
+  devices.map((d) => d.id).join(' ');
 
 // ------------------------------------------------------------------ actions
 
@@ -160,8 +188,7 @@ export async function setRemoteViewEnabled(
   enabled: boolean,
   actor: { userId: number | null; name: string | null },
 ): Promise<RemoteViewStatus> {
-  const state = await readState();
-  await writeState({ ...state, enabled });
+  await changeState((s) => ({ ...s, enabled, relayOutdated: true }));
   logSecurityEvent(enabled ? 'remote_view_enabled' : 'remote_view_disabled', {
     userId: actor.userId,
   });
@@ -188,13 +215,6 @@ export async function pairRemoteDevice(input: {
   if (!venueId) {
     return { ok: false, error: 'This till needs an active licence first.' };
   }
-  const state = await readState();
-  if (state.devices.length >= REMOTE_MAX_DEVICES) {
-    return {
-      ok: false,
-      error: `Remove a device first: at most ${REMOTE_MAX_DEVICES} can be paired.`,
-    };
-  }
   const name =
     String(input.deviceName || '')
       .trim()
@@ -209,7 +229,17 @@ export async function pairRemoteDevice(input: {
     pairedBy: input.actorName,
   };
   // Pairing turns remote view on: that is why someone pairs.
-  await writeState({ enabled: true, devices: [...state.devices, device] });
+  const added = await changeState((s) =>
+    s.devices.length >= REMOTE_MAX_DEVICES
+      ? null
+      : { enabled: true, devices: [...s.devices, device], relayOutdated: true },
+  );
+  if (!added) {
+    return {
+      ok: false,
+      error: `Remove a device first: at most ${REMOTE_MAX_DEVICES} can be paired.`,
+    };
+  }
   logSecurityEvent('remote_view_paired', {
     userId: input.actorUserId,
     deviceId: device.id,
@@ -237,10 +267,13 @@ export async function revokeRemoteDevice(
   deviceId: string,
   actorUserId: number | null,
 ): Promise<RemoteViewStatus> {
-  const state = await readState();
-  const devices = state.devices.filter((d) => d.id !== deviceId);
-  if (devices.length !== state.devices.length) {
-    await writeState({ ...state, devices });
+  const removed = await changeState((s) => {
+    const devices = s.devices.filter((d) => d.id !== deviceId);
+    return devices.length === s.devices.length
+      ? null
+      : { ...s, devices, relayOutdated: true };
+  });
+  if (removed) {
     logSecurityEvent('remote_view_revoked', { userId: actorUserId, deviceId });
     // The relay drops the device's snapshot and closes its socket on the
     // next push, so send one now.
@@ -316,10 +349,27 @@ export async function readRemoteSnapshot(
 
 // ------------------------------------------------------------------- pusher
 
-async function relayFetch(url: string, init: RequestInit): Promise<Response> {
-  // Same reason as license.ts: Chromium's stack, not undici, once ready.
-  if (app.isReady()) return await net.fetch(url, init);
-  return await fetch(url, init);
+/** A push that hangs would hold every later one back until a restart. */
+export const RELAY_TIMEOUT_MS = 20_000;
+
+/** The relay's answer, body included, within `RELAY_TIMEOUT_MS`. */
+async function relayPost(
+  url: string,
+  init: RequestInit,
+): Promise<{ status: number; ok: boolean; text: string }> {
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), RELAY_TIMEOUT_MS);
+  try {
+    const request = { ...init, method: 'POST', signal: abort.signal };
+    // Same reason as license.ts: Chromium's stack, not undici, once ready.
+    const res = app.isReady()
+      ? await net.fetch(url, request)
+      : await fetch(url, request);
+    const text = await res.text().catch(() => '');
+    return { status: res.status, ok: res.ok, text };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export async function sealForDevices(
@@ -377,11 +427,11 @@ async function tickOnce(nowMs: number): Promise<void> {
   const relay = remoteRelayUrl();
   const license = remoteLicenseKey();
   if (!relay || !license) return;
-  const force = pusher.forceNext;
   // Backing off after a failure applies to forced pushes too, or a broken
   // relay would be retried every tick.
   if (nowMs < pusher.nextAllowedMs) return;
   const state = await readState();
+  const force = pusher.forceNext || state.relayOutdated === true;
   const venueId = await remoteVenueId();
   if (!venueId) return;
   // Switched off with nothing to tell the relay: stay quiet.
@@ -415,8 +465,7 @@ async function tickOnce(nowMs: number): Promise<void> {
   }
 
   try {
-    const res = await relayFetch(`${relay}${REMOTE_PATHS.push}`, {
-      method: 'POST',
+    const res = await relayPost(`${relay}${REMOTE_PATHS.push}`, {
       headers: {
         'content-type': 'application/json',
         authorization: `License ${license}`,
@@ -431,8 +480,16 @@ async function tickOnce(nowMs: number): Promise<void> {
       return;
     }
     if (!res.ok) {
-      const text = await res.text().catch(() => '');
-      throw new Error(`relay ${res.status}: ${text.slice(0, 200)}`);
+      throw new Error(`relay ${res.status}: ${res.text.slice(0, 200)}`);
+    }
+    if (state.relayOutdated) {
+      // Unless the list changed again while this push was on its way.
+      const sent = deviceIds(devices);
+      await changeState((s) =>
+        deviceIds(s.enabled ? s.devices : []) === sent
+          ? { enabled: s.enabled, devices: s.devices }
+          : null,
+      );
     }
     if (body.payloads) pusher.lastFingerprint = fingerprint;
     if (!devices.length) pusher.lastFingerprint = '';

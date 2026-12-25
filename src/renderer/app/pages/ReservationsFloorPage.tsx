@@ -49,6 +49,12 @@ import {
   reservationHasPaidTicket,
 } from '@shared/tableOccupancy';
 import { IconClose, IconKebab } from '../../components/icons';
+import { Button } from '../../components/ui/Button';
+import type { ButtonVariant } from '../../components/ui/Button';
+import { Modal, Sheet } from '../../components/ui/Modal';
+import { EmptyState } from '../../components/ui/Surface';
+import { errorMessage } from '../../utils/errorMessage';
+import { useTableMerges } from '../useTableMerges';
 
 // Quick-action statuses surfaced in the per-table sheet.
 const QUICK_STATUSES: ReservationStatus[] = [
@@ -61,32 +67,28 @@ const QUICK_STATUSES: ReservationStatus[] = [
 function statusChipClass(s: ReservationStatus): string {
   switch (s) {
     case 'BOOKED':
-      return 'bg-amber-700/40 border-amber-600 text-amber-200';
+      return 'bg-warning-soft border-warning text-warning';
     case 'SEATED':
-      return 'bg-rose-700/40 border-rose-600 text-rose-200';
+      return 'bg-danger-soft border-danger text-danger';
     case 'COMPLETED':
-      return 'bg-zinc-700/60 border-zinc-500 text-zinc-200';
+      return 'bg-gray-700/60 border-gray-500 text-gray-200';
     case 'NO_SHOW':
       return 'bg-gray-700/60 border-gray-500 text-gray-200';
     case 'CANCELLED':
-      return 'bg-zinc-700/60 border-zinc-500 text-zinc-300 line-through';
+      return 'bg-gray-700/60 border-gray-500 text-gray-300 line-through';
   }
 }
 
-const PAID_CHIP_CLASS = 'bg-emerald-800/50 border-emerald-600 text-emerald-100';
+const PAID_CHIP_CLASS = 'bg-success-soft border-success text-success-on';
 
-function quickButtonClass(s: ReservationStatus): string {
+function quickVariant(s: ReservationStatus): ButtonVariant {
   switch (s) {
     case 'SEATED':
-      return 'bg-rose-700 hover:bg-rose-600';
-    case 'COMPLETED':
-      return 'bg-zinc-600 hover:bg-zinc-500';
-    case 'NO_SHOW':
-      return 'bg-gray-600 hover:bg-gray-500';
+      return 'danger';
     case 'CANCELLED':
-      return 'bg-zinc-700 hover:bg-zinc-600';
+      return 'ghost';
     default:
-      return 'bg-gray-700 hover:bg-gray-600';
+      return 'secondary';
   }
 }
 
@@ -139,25 +141,8 @@ function menuStatusesFor(status: ReservationStatus): ReservationStatus[] {
   return [];
 }
 
-function clampMenuPos(x: number, y: number, width = 224, height = 360) {
-  const pad = 8;
-  const left = Math.max(pad, Math.min(x, window.innerWidth - width - pad));
-  const top = Math.max(pad, Math.min(y, window.innerHeight - height - pad));
-  return { left, top };
-}
-
 function formatTime(iso: string): string {
   return formatReservationClock(iso);
-}
-
-// Strip Electron's verbose IPC error wrapper so the user sees the friendly text.
-function cleanIpcMessage(e: any, fallback: string): string {
-  const raw = String(e?.message || e || '').trim();
-  if (!raw) return fallback;
-  const m = raw.match(
-    /Error invoking remote method '[^']+':\s*(?:Error:\s*)?(.*)$/s,
-  );
-  return (m ? m[1] : raw).trim() || fallback;
 }
 
 function isSameLocalDay(a: Date, b: Date): boolean {
@@ -225,7 +210,7 @@ export default function ReservationsFloorPage() {
     x: number;
     y: number;
   } | null>(null);
-  const [mergeGroups, setMergeGroups] = useState<TableMergeGroup[]>([]);
+  const { mergeGroups, setMergeGroups, reloadMerges } = useTableMerges(area);
   const mergeGroupsRef = useRef<TableMergeGroup[]>([]);
   mergeGroupsRef.current = mergeGroups;
   const [sheetTicket, setSheetTicket] = useState<{
@@ -291,7 +276,7 @@ export default function ReservationsFloorPage() {
         setResReadyKey(myKey);
       } catch (e: any) {
         if (gen !== reloadGen.current) return;
-        setError(e?.message || t('reservations.loadFailed'));
+        setError(errorMessage(e, t('reservations.loadFailed')));
         reportAppError(e, {
           fallback: t('reservations.loadFailed'),
           key: `reservations.list:${area}`,
@@ -348,37 +333,6 @@ export default function ReservationsFloorPage() {
     };
   }, [reload, date, area]);
 
-  const reloadMerges = useCallback(async () => {
-    if (!area) {
-      setMergeGroups([]);
-      return;
-    }
-    const groups = await window.api.layout
-      .getMerges(area)
-      .catch((e: unknown) => {
-        reportAppError(e, {
-          fallback: t('tables.mergesLoadFailed'),
-          key: `layout.merges:${area}`,
-        });
-        return [];
-      });
-    setMergeGroups(sanitizeMergeGroups(groups));
-  }, [area, t]);
-
-  useEffect(() => {
-    void reloadMerges();
-  }, [reloadMerges]);
-
-  useEffect(() => {
-    const onMerges = (ev: any) => {
-      const detail = (ev?.detail || {}) as { area?: string };
-      if (detail.area && area && String(detail.area) !== String(area)) return;
-      void reloadMerges();
-    };
-    window.addEventListener('pos:tableMergesChanged', onMerges);
-    return () => window.removeEventListener('pos:tableMergesChanged', onMerges);
-  }, [area, reloadMerges]);
-
   const commitMerges = useCallback(
     async (next: TableMergeGroup[]) => {
       const sanitized = sanitizeMergeGroups(next);
@@ -388,16 +342,16 @@ export default function ReservationsFloorPage() {
       setMergeGroups(sanitized);
       try {
         const saved = await window.api.layout.setMerges(area, sanitized, base);
-        setMergeGroups(sanitizeMergeGroups(saved));
+        setMergeGroups(saved);
       } catch (e) {
-        const msg = cleanIpcMessage(e, t('reservations.somethingWrong'));
+        const msg = errorMessage(e, t('reservations.somethingWrong'));
         toast.error(
           /forbidden/i.test(msg) ? t('reservations.mergeForbidden') : msg,
         );
         await reloadMerges();
       }
     },
-    [area, reloadMerges, t],
+    [area, reloadMerges, setMergeGroups, t],
   );
 
   const reservationsByLabel = useMemo(() => {
@@ -502,16 +456,7 @@ export default function ReservationsFloorPage() {
       setRowMenu(null);
       return;
     }
-    const rect = e.currentTarget.getBoundingClientRect();
-    const width = 224;
-    const height = 320;
-    const pos = clampMenuPos(
-      rect.right - width,
-      rect.bottom + 6,
-      width,
-      height,
-    );
-    setRowMenu({ id, x: pos.left, y: pos.top });
+    setRowMenu({ id, x: 0, y: 0 });
   }
 
   function openTableMenu(info: {
@@ -561,7 +506,7 @@ export default function ReservationsFloorPage() {
       if (fromMenu) setTableMenu(null);
       setRowMenu(null);
     } catch (e) {
-      const msg = cleanIpcMessage(e, t('reservations.somethingWrong'));
+      const msg = errorMessage(e, t('reservations.somethingWrong'));
       if (fromMenu) setMenuError(msg);
       else setSheetError(msg);
     } finally {
@@ -632,9 +577,6 @@ export default function ReservationsFloorPage() {
   const menuSeated = menuLive
     ? distinctSeatedAt(menuLive.startsAt, menuLive.seatedAt)
     : null;
-  const menuPos = tableMenu
-    ? clampMenuPos(tableMenu.x, tableMenu.y)
-    : { left: 0, top: 0 };
   const menuHasHistory = tableMenu
     ? reservationsForLabels(menuMembers, reservationsByLabel).length > 0
     : false;
@@ -646,68 +588,43 @@ export default function ReservationsFloorPage() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
-      {listFiltersOpen && (
-        <div
-          className="fixed inset-0 z-40 flex items-end sm:items-center justify-center bg-black/60 sm:p-4"
-          onClick={() => setListFiltersOpen(false)}
-        >
-          <div
-            className="w-full sm:max-w-md bg-gray-800 border border-gray-700 sm:rounded-lg rounded-t-2xl shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-            style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
-          >
-            <div className="flex items-center justify-between p-4 border-b border-gray-700">
-              <div className="text-lg font-semibold">
-                {t('reservations.filters')}
-              </div>
-              <button
-                type="button"
-                className="px-3 py-2 rounded hover:bg-gray-700 text-lg leading-none"
-                onClick={() => setListFiltersOpen(false)}
-                title={t('common.close')}
-                aria-label={t('common.close')}
-              >
-                <IconClose />
-              </button>
-            </div>
-            <div className="p-4 space-y-3">
-              <label className="flex items-start gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={showDayOccupancy}
-                  onChange={(e) => setShowDayOccupancy(e.target.checked)}
-                  className="mt-0.5 w-4 h-4 shrink-0"
-                />
-                <span>
-                  {t('reservations.showDayOccupancy')}
-                  <span className="block text-xs opacity-70 mt-0.5">
-                    {t('reservations.showDayOccupancyHint')}
-                  </span>
-                </span>
-              </label>
-            </div>
-            <div className="flex items-center gap-2 p-3 border-t border-gray-700">
-              {showDayOccupancy && (
-                <button
-                  type="button"
-                  onClick={() => setShowDayOccupancy(false)}
-                  className="px-3 py-2 rounded bg-gray-700 hover:bg-gray-600 text-sm"
-                >
-                  {t('reservations.clearFilters')}
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setListFiltersOpen(false)}
-                className="ml-auto inline-flex items-center gap-1.5 px-4 py-2 rounded bg-blue-600 hover:bg-blue-500 text-sm font-medium"
-              >
-                <IconClose />
-                {t('common.close')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <Modal
+        open={listFiltersOpen}
+        onClose={() => setListFiltersOpen(false)}
+        title={t('reservations.filters')}
+        size="sm"
+        footer={
+          <>
+            {showDayOccupancy ? (
+              <Button onClick={() => setShowDayOccupancy(false)}>
+                {t('reservations.clearFilters')}
+              </Button>
+            ) : null}
+            <Button
+              variant="primary"
+              icon={<IconClose />}
+              onClick={() => setListFiltersOpen(false)}
+            >
+              {t('common.close')}
+            </Button>
+          </>
+        }
+      >
+        <label className="flex items-start gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={showDayOccupancy}
+            onChange={(e) => setShowDayOccupancy(e.target.checked)}
+            className="mt-0.5 w-4 h-4 shrink-0"
+          />
+          <span>
+            {t('reservations.showDayOccupancy')}
+            <span className="block text-xs opacity-70 mt-0.5">
+              {t('reservations.showDayOccupancyHint')}
+            </span>
+          </span>
+        </label>
+      </Modal>
       <div className="flex shrink-0 items-center gap-2 flex-wrap">
         <div className="text-sm opacity-80">
           {viewReady
@@ -736,12 +653,15 @@ export default function ReservationsFloorPage() {
                 label={t('reservations.legendFree')}
               />
               <Legend
-                cls="bg-amber-600"
+                cls="bg-warning-strong"
                 label={t('reservations.legendBooked')}
               />
-              <Legend cls="bg-blue-600" label={t('reservations.legendSoon')} />
               <Legend
-                cls="bg-rose-700"
+                cls="bg-accent-strong"
+                label={t('reservations.legendSoon')}
+              />
+              <Legend
+                cls="bg-danger-strong"
                 label={t('reservations.legendSeated')}
               />
             </>
@@ -750,13 +670,13 @@ export default function ReservationsFloorPage() {
       </div>
 
       {!area && (
-        <div className="shrink-0 bg-amber-900/30 border border-amber-700 rounded p-3 text-sm">
+        <div className="shrink-0 bg-warning-soft border border-warning-line rounded p-3 text-sm">
           {t('reservations.noAreaConfigured')}
         </div>
       )}
 
       {error && (
-        <div className="shrink-0 bg-rose-900/30 border border-rose-700 rounded p-3 text-sm">
+        <div className="shrink-0 bg-danger-soft border border-danger-line rounded p-3 text-sm">
           {error}
         </div>
       )}
@@ -809,271 +729,230 @@ export default function ReservationsFloorPage() {
               .map((r) => {
                 const seatedAt = distinctSeatedAt(r.startsAt, r.seatedAt);
                 return (
-                  <button
-                    key={r.id}
-                    type="button"
-                    className="px-3 py-1.5 rounded bg-gray-700 hover:bg-gray-600 text-sm"
-                    onClick={() => openEditor(r)}
-                  >
+                  <Button key={r.id} onClick={() => openEditor(r)}>
                     {formatTime(r.startsAt)}
                     {seatedAt
                       ? ` · ${t('reservations.timeSeated')} ${formatReservationClock(seatedAt)}`
                       : ''}{' '}
                     • {r.customerName} ({r.partySize})
-                  </button>
+                  </Button>
                 );
               })}
           </div>
         </div>
       )}
 
-      {sheetLabel && (
-        <div
-          className="fixed inset-0 z-40 flex items-end sm:items-center justify-center bg-black/60 sm:p-4"
-          onClick={() => closeTableSheet()}
+      {sheetLabel ? (
+        <Sheet
+          open
+          onClose={() => closeTableSheet()}
+          title={t('reservations.tableLabel', { label: sheetLabel })}
+          bodyClassName="!max-h-[85dvh] !px-0 !py-0"
         >
-          <div
-            className="w-full sm:max-w-2xl h-[92dvh] sm:h-auto bg-gray-800 border border-gray-700 sm:rounded-lg rounded-t-2xl shadow-2xl flex flex-col"
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              paddingBottom: 'env(safe-area-inset-bottom)',
-            }}
-          >
-            <div className="flex items-center justify-between p-4 pb-3 border-b border-gray-700 gap-2">
-              <div className="min-w-0">
-                <div className="text-xs uppercase tracking-wide opacity-70">
-                  {area}
-                </div>
-                <div className="text-lg font-semibold truncate">
-                  {t('reservations.tableLabel', { label: sheetLabel })}
-                </div>
-              </div>
-              <button
-                type="button"
-                className="px-3 py-2 rounded hover:bg-gray-700 text-lg leading-none shrink-0"
-                onClick={() => closeTableSheet()}
-                title={t('common.close')}
-                aria-label={t('common.close')}
+          {!sheetOpenMember ? (
+            <div className="grid grid-cols-2 gap-2 border-b border-gray-700 px-4 py-3">
+              <Button
+                variant="danger"
+                onClick={() => {
+                  openWalkIn({ tableLabel: sheetPrimaryLabel });
+                  closeTableSheet();
+                }}
+                title={t('reservations.seatNowTitle')}
               >
-                <IconClose />
-              </button>
+                {t('reservations.seatNow')}
+              </Button>
+              <Button
+                variant="primary"
+                onClick={() => {
+                  openEditor({ tableLabel: sheetPrimaryLabel, area });
+                  closeTableSheet();
+                }}
+                title={t('reservations.newReservationTitle')}
+              >
+                {t('reservations.newReservation')}
+              </Button>
             </div>
-            {!sheetOpenMember ? (
-              <div className="grid grid-cols-2 gap-2 px-4 py-3 border-b border-gray-700">
-                <button
-                  type="button"
-                  className="px-3 py-2 rounded bg-rose-700 hover:bg-rose-600 text-sm font-medium"
-                  onClick={() => {
-                    openWalkIn({ tableLabel: sheetPrimaryLabel });
-                    closeTableSheet();
-                  }}
-                  title={t('reservations.seatNowTitle')}
-                >
-                  {t('reservations.seatNow')}
-                </button>
-                <button
-                  type="button"
-                  className="px-3 py-2 rounded bg-blue-600 hover:bg-blue-500 text-sm font-medium"
-                  onClick={() => {
-                    openEditor({ tableLabel: sheetPrimaryLabel, area });
-                    closeTableSheet();
-                  }}
-                  title={t('reservations.newReservationTitle')}
-                >
-                  {t('reservations.newReservation')}
-                </button>
-              </div>
-            ) : null}
+          ) : null}
 
-            {sheetError && (
-              <div className="mx-4 mt-3 text-sm text-rose-300">
-                {sheetError}
-              </div>
-            )}
+          {sheetError && (
+            <div className="mx-4 mt-3 text-sm text-danger">{sheetError}</div>
+          )}
 
-            <div className="flex-1 overflow-y-auto divide-y divide-gray-700/70 sm:max-h-[70vh]">
-              {sheetOpenMember && !sheetTicketCovered ? (
-                <div className="p-3">
-                  <div className="flex items-start gap-3">
-                    <div className="shrink-0">
-                      <div className="font-mono text-sm">
-                        {sheetTicket?.firstAt
-                          ? formatReservationClock(sheetTicket.firstAt)
-                          : '—'}
-                      </div>
+          <div className="flex-1 overflow-y-auto divide-y divide-gray-700/70 sm:max-h-[70vh]">
+            {sheetOpenMember && !sheetTicketCovered ? (
+              <div className="p-3">
+                <div className="flex items-start gap-3">
+                  <div className="shrink-0">
+                    <div className="font-mono text-sm">
+                      {sheetTicket?.firstAt
+                        ? formatReservationClock(sheetTicket.firstAt)
+                        : '—'}
                     </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="font-medium truncate">
-                        {t('reservations.openPosTicket')}{' '}
-                        <span className="opacity-60 text-sm">
-                          ·{' '}
-                          {sheetTicket?.covers != null
-                            ? sheetTicket.covers
-                            : '—'}
-                        </span>
-                      </div>
-                      {sheetTicket?.firstAt ? (
-                        <div className="text-xs opacity-60 truncate">
-                          {formatReservationDuration(
-                            Math.max(
-                              0,
-                              Math.round(
-                                (sheetNowMs -
-                                  new Date(sheetTicket.firstAt).getTime()) /
-                                  60_000,
-                              ),
-                            ),
-                          )}
-                        </div>
-                      ) : null}
-                    </div>
-                    <div className="flex items-center gap-1 shrink-0">
-                      <span
-                        className={`text-[10px] uppercase tracking-wide border px-2 py-0.5 rounded ${statusChipClass(
-                          'SEATED',
-                        )}`}
-                      >
-                        {reservationStatusLabel(t, 'SEATED')}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="font-medium truncate">
+                      {t('reservations.openPosTicket')}{' '}
+                      <span className="opacity-60 text-sm">
+                        ·{' '}
+                        {sheetTicket?.covers != null ? sheetTicket.covers : '—'}
                       </span>
                     </div>
+                    {sheetTicket?.firstAt ? (
+                      <div className="text-xs opacity-60 truncate">
+                        {formatReservationDuration(
+                          Math.max(
+                            0,
+                            Math.round(
+                              (sheetNowMs -
+                                new Date(sheetTicket.firstAt).getTime()) /
+                                60_000,
+                            ),
+                          ),
+                        )}
+                      </div>
+                    ) : null}
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <span
+                      className={`text-2xs uppercase tracking-wide border px-2 py-0.5 rounded ${statusChipClass(
+                        'SEATED',
+                      )}`}
+                    >
+                      {reservationStatusLabel(t, 'SEATED')}
+                    </span>
                   </div>
                 </div>
-              ) : null}
-              {sheetReservations.length === 0 ? (
-                sheetOpenMember ? null : (
-                  <div className="p-4 text-sm opacity-70">
-                    {t('reservations.noReservationsOnTable')}
-                  </div>
-                )
-              ) : (
-                sheetReservations.map((r) => {
-                  const busy = sheetBusyId === r.id;
-                  const shownStatus = effectiveReservationStatus(
-                    r,
-                    sheetNowMs,
-                  ) as ReservationStatus;
-                  const occupyStart = reservationOccupancyStartMs(r);
-                  const endMs =
-                    occupyStart != null
-                      ? reservationEndMs(new Date(occupyStart), r.durationMin)
-                      : null;
-                  const seatedAt = distinctSeatedAt(r.startsAt, r.seatedAt);
-                  return (
-                    <div key={r.id} className="p-3">
-                      <div className="flex items-start gap-3">
-                        <div className="shrink-0">
-                          <div className="font-mono text-sm">
-                            {formatTime(r.startsAt)}
-                          </div>
-                          {seatedAt ? (
-                            <>
-                              <div className="text-[10px] leading-tight opacity-55">
-                                {t('reservations.timeReserved')}
-                              </div>
-                              <div className="font-mono text-sm mt-1">
-                                {formatReservationClock(seatedAt)}
-                              </div>
-                              <div className="text-[10px] leading-tight opacity-55">
-                                {t('reservations.timeSeated')}
-                              </div>
-                            </>
-                          ) : null}
+              </div>
+            ) : null}
+            {sheetReservations.length === 0 ? (
+              sheetOpenMember ? null : (
+                <EmptyState
+                  compact
+                  title={t('reservations.noReservationsOnTable')}
+                />
+              )
+            ) : (
+              sheetReservations.map((r) => {
+                const busy = sheetBusyId === r.id;
+                const shownStatus = effectiveReservationStatus(
+                  r,
+                  sheetNowMs,
+                ) as ReservationStatus;
+                const occupyStart = reservationOccupancyStartMs(r);
+                const endMs =
+                  occupyStart != null
+                    ? reservationEndMs(new Date(occupyStart), r.durationMin)
+                    : null;
+                const seatedAt = distinctSeatedAt(r.startsAt, r.seatedAt);
+                return (
+                  <div key={r.id} className="p-3">
+                    <div className="flex items-start gap-3">
+                      <div className="shrink-0">
+                        <div className="font-mono text-sm">
+                          {formatTime(r.startsAt)}
                         </div>
-                        <div className="min-w-0 flex-1">
-                          <div className="font-medium truncate">
-                            {r.customerName}{' '}
-                            <span className="opacity-60 text-sm">
-                              · {r.partySize}
-                            </span>
-                          </div>
-                          <div className="text-xs opacity-60 truncate">
-                            {formatReservationDuration(r.durationMin)}
-                            {endMs
-                              ? ` · ${t('reservations.until', {
-                                  time: formatTime(
-                                    new Date(endMs).toISOString(),
-                                  ),
-                                })}`
-                              : ''}
-                            {r.customerPhone ? ` · ${r.customerPhone}` : ''}
-                            {r.note ? ` · ${r.note}` : ''}
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-1 shrink-0">
-                          <span
-                            className={`text-[10px] uppercase tracking-wide border px-2 py-0.5 rounded ${statusChipClass(
-                              shownStatus,
-                            )}`}
-                          >
-                            {reservationStatusLabel(t, shownStatus)}
+                        {seatedAt ? (
+                          <>
+                            <div className="text-2xs leading-tight opacity-55">
+                              {t('reservations.timeReserved')}
+                            </div>
+                            <div className="font-mono text-sm mt-1">
+                              {formatReservationClock(seatedAt)}
+                            </div>
+                            <div className="text-2xs leading-tight opacity-55">
+                              {t('reservations.timeSeated')}
+                            </div>
+                          </>
+                        ) : null}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="font-medium truncate">
+                          {r.customerName}{' '}
+                          <span className="opacity-60 text-sm">
+                            · {r.partySize}
                           </span>
-                          {r.tableLabel &&
-                          openLabels.has(r.tableLabel) &&
-                          reservationCoversOpenTicket(r, sheetNowMs) ? (
-                            <span
-                              className={`text-[10px] uppercase tracking-wide border px-2 py-0.5 rounded ${statusChipClass(
-                                'SEATED',
-                              )}`}
-                            >
-                              {t('reservations.openPosTicket')}
-                            </span>
-                          ) : r.tableLabel &&
-                            reservationHasPaidTicket(
-                              r,
-                              paidTables,
-                              openTables,
-                              reservations,
-                            ) ? (
-                            <span
-                              className={`text-[10px] uppercase tracking-wide border px-2 py-0.5 rounded ${PAID_CHIP_CLASS}`}
-                            >
-                              {t('reservations.paidPosTicket')}
-                            </span>
-                          ) : null}
-                          <button
-                            type="button"
-                            disabled={busy}
-                            className="pos-icon-btn cursor-pointer"
-                            aria-label={t('reservations.rowActions')}
-                            aria-haspopup="menu"
-                            aria-expanded={rowMenu?.id === r.id}
-                            title={t('reservations.rowActions')}
-                            onClick={(e) => openRowMenu(r.id, e)}
-                          >
-                            <IconKebab />
-                          </button>
+                        </div>
+                        <div className="text-xs opacity-60 truncate">
+                          {formatReservationDuration(r.durationMin)}
+                          {endMs
+                            ? ` · ${t('reservations.until', {
+                                time: formatTime(new Date(endMs).toISOString()),
+                              })}`
+                            : ''}
+                          {r.customerPhone ? ` · ${r.customerPhone}` : ''}
+                          {r.note ? ` · ${r.note}` : ''}
                         </div>
                       </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <span
+                          className={`text-2xs uppercase tracking-wide border px-2 py-0.5 rounded ${statusChipClass(
+                            shownStatus,
+                          )}`}
+                        >
+                          {reservationStatusLabel(t, shownStatus)}
+                        </span>
+                        {r.tableLabel &&
+                        openLabels.has(r.tableLabel) &&
+                        reservationCoversOpenTicket(r, sheetNowMs) ? (
+                          <span
+                            className={`text-2xs uppercase tracking-wide border px-2 py-0.5 rounded ${statusChipClass(
+                              'SEATED',
+                            )}`}
+                          >
+                            {t('reservations.openPosTicket')}
+                          </span>
+                        ) : r.tableLabel &&
+                          reservationHasPaidTicket(
+                            r,
+                            paidTables,
+                            openTables,
+                            reservations,
+                          ) ? (
+                          <span
+                            className={`text-2xs uppercase tracking-wide border px-2 py-0.5 rounded ${PAID_CHIP_CLASS}`}
+                          >
+                            {t('reservations.paidPosTicket')}
+                          </span>
+                        ) : null}
+                        <button
+                          type="button"
+                          disabled={busy}
+                          className="pos-icon-btn cursor-pointer"
+                          aria-label={t('reservations.rowActions')}
+                          aria-haspopup="menu"
+                          aria-expanded={rowMenu?.id === r.id}
+                          title={t('reservations.rowActions')}
+                          onClick={(e) => openRowMenu(r.id, e)}
+                        >
+                          <IconKebab />
+                        </button>
+                      </div>
                     </div>
-                  );
-                })
-              )}
-            </div>
+                  </div>
+                );
+              })
+            )}
           </div>
-        </div>
-      )}
+        </Sheet>
+      ) : null}
 
-      {rowMenu && rowMenuReservation && (
-        <div className="fixed inset-0 z-50" onClick={() => setRowMenu(null)}>
-          <div
-            role="menu"
-            className="absolute w-56 rounded-lg border border-gray-600 bg-gray-800 shadow-2xl overflow-hidden py-1"
-            style={{ left: rowMenu.x, top: rowMenu.y }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <button
-              type="button"
-              role="menuitem"
+      {rowMenu && rowMenuReservation ? (
+        <Sheet
+          open
+          onClose={() => setRowMenu(null)}
+          title={t('reservations.rowActions')}
+        >
+          <div className="flex flex-col gap-2">
+            <Button
+              block
               disabled={sheetBusyId === rowMenuReservation.id}
-              className="w-full text-left px-3 py-2.5 text-sm hover:bg-gray-700 disabled:opacity-50"
               onClick={() => {
                 openEditor(rowMenuReservation);
                 closeTableSheet();
               }}
             >
               {t('reservations.edit')}
-            </button>
-            <div className="my-1 border-t border-gray-700" />
+            </Button>
             {QUICK_STATUSES.filter(
               (s) =>
                 s !==
@@ -1092,12 +971,11 @@ export default function ReservationsFloorPage() {
               );
               const statusLabel = reservationStatusLabel(t, s);
               return (
-                <button
+                <Button
                   key={s}
-                  type="button"
-                  role="menuitem"
+                  block
+                  variant={quickVariant(s)}
                   disabled={sheetBusyId === rowMenuReservation.id || tooEarly}
-                  className="w-full text-left px-3 py-2.5 text-sm hover:bg-gray-700 disabled:opacity-50"
                   onClick={() => void applyStatus(rowMenuReservation, s)}
                   title={
                     tooEarly
@@ -1108,182 +986,149 @@ export default function ReservationsFloorPage() {
                   }
                 >
                   {t('reservations.markAsStatus', { status: statusLabel })}
-                </button>
+                </Button>
               );
             })}
             {!isLiveReservation(
               effectiveReservationStatus(rowMenuReservation, sheetNowMs),
-            ) && (
-              <button
-                type="button"
-                role="menuitem"
+            ) ? (
+              <Button
+                block
                 disabled={sheetBusyId === rowMenuReservation.id}
-                className="w-full text-left px-3 py-2.5 text-sm hover:bg-gray-700 disabled:opacity-50"
                 onClick={() => void applyStatus(rowMenuReservation, 'BOOKED')}
                 title={t('reservations.reopenTitle')}
               >
                 {t('reservations.reopen')}
-              </button>
-            )}
+              </Button>
+            ) : null}
           </div>
-        </div>
-      )}
+        </Sheet>
+      ) : null}
 
-      {tableMenu && (
-        <div className="fixed inset-0 z-50" onClick={() => setTableMenu(null)}>
-          <div
-            role="menu"
-            className="absolute w-56 rounded-lg border border-gray-600 bg-gray-800 shadow-2xl overflow-hidden"
-            style={{ left: menuPos.left, top: menuPos.top }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="px-3 py-2 border-b border-gray-700">
-              <div className="text-[10px] uppercase tracking-wide opacity-60">
-                {t('reservations.quickMenu')}
-              </div>
-              <div className="font-semibold truncate">
-                {t('reservations.tableLabel', { label: menuDisplayLabel })}
-              </div>
-              {menuLive ? (
-                <div className="text-xs opacity-70 truncate mt-0.5">
-                  {formatTime(menuLive.startsAt)}
-                  {menuSeated
-                    ? ` · ${t('reservations.timeSeated')} ${formatReservationClock(menuSeated)}`
-                    : ''}
-                  {' · '}
-                  {menuLive.customerName}
-                </div>
-              ) : menuHasOpenTicket ? (
-                <div className="text-xs opacity-70 mt-0.5">
-                  {t('reservations.openPosTicket')}
-                </div>
-              ) : (
-                <div className="text-xs opacity-60 mt-0.5">
-                  {t('reservations.legendFree')}
-                </div>
-              )}
-            </div>
-            {menuError && (
-              <div className="px-3 py-2 text-xs text-rose-300">{menuError}</div>
+      {tableMenu ? (
+        <Sheet
+          open
+          onClose={() => setTableMenu(null)}
+          title={t('reservations.tableLabel', { label: menuDisplayLabel })}
+        >
+          <div className="mb-3 text-sm text-[color:var(--pos-fg-muted)]">
+            {menuLive ? (
+              <>
+                {formatTime(menuLive.startsAt)}
+                {menuSeated
+                  ? ` · ${t('reservations.timeSeated')} ${formatReservationClock(menuSeated)}`
+                  : ''}
+                {' · '}
+                {menuLive.customerName}
+              </>
+            ) : menuHasOpenTicket ? (
+              t('reservations.openPosTicket')
+            ) : (
+              t('reservations.legendFree')
             )}
-            <div className="p-1.5 space-y-1">
-              {menuLive &&
-                menuShown &&
-                menuStatusesFor(menuShown).map((s) => {
-                  const tooEarly = isReservationQuickStatusTooEarly(
-                    nowMs,
-                    menuLive.startsAt,
-                    s,
-                  );
-                  const label =
-                    s === 'SEATED'
-                      ? t('reservations.seatGuest')
-                      : s === 'COMPLETED'
-                        ? t('reservations.finishStay')
-                        : reservationStatusLabel(t, s);
-                  return (
-                    <button
-                      key={s}
-                      type="button"
-                      role="menuitem"
-                      disabled={Boolean(sheetBusyId) || tooEarly}
-                      className={`w-full text-left px-3 py-2 rounded text-sm font-medium disabled:opacity-50 ${quickButtonClass(s)}`}
-                      title={
-                        tooEarly
-                          ? t('reservations.availableFrom', {
-                              time: reservationQuickStatusUnlockHint(
-                                menuLive.startsAt,
-                              ),
-                            })
-                          : undefined
-                      }
-                      onClick={() => void applyStatus(menuLive, s, true)}
-                    >
-                      {label}
-                    </button>
-                  );
-                })}
-              {!menuLive && (
-                <>
-                  {!menuHasOpenTicket && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="w-full text-left px-3 py-2 rounded text-sm font-medium bg-rose-700 hover:bg-rose-600"
-                      onClick={() => {
-                        openWalkIn({ tableLabel: tableMenu.label });
-                        setTableMenu(null);
-                      }}
-                    >
-                      {t('reservations.seatNow')}
-                    </button>
-                  )}
-                  {menuHasOpenTicket && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="w-full text-left px-3 py-2 rounded text-sm font-medium bg-rose-800 hover:bg-rose-700"
-                      onClick={() =>
-                        openTableSheet(tableMenu.label, tableMenu.members)
-                      }
-                    >
-                      {t('reservations.openPosTicket')}
-                    </button>
-                  )}
-                  {!menuHasOpenTicket && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="w-full text-left px-3 py-2 rounded text-sm font-medium bg-blue-600 hover:bg-blue-500"
-                      onClick={() => {
-                        openEditor({ tableLabel: tableMenu.label, area });
-                        setTableMenu(null);
-                      }}
-                    >
-                      {t('reservations.newReservation')}
-                    </button>
-                  )}
-                </>
-              )}
-              {menuLive && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="w-full text-left px-3 py-2 rounded text-sm bg-gray-700 hover:bg-gray-600"
-                  onClick={() => {
-                    openEditor(menuLive);
-                    setTableMenu(null);
-                  }}
-                >
-                  {t('reservations.edit')}
-                </button>
-              )}
-              {menuHasHistory && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="w-full text-left px-3 py-2 rounded text-sm bg-gray-700 hover:bg-gray-600"
-                  onClick={() =>
-                    openTableSheet(tableMenu.label, tableMenu.members)
-                  }
-                >
-                  {t('reservations.viewBookings')}
-                </button>
-              )}
-              {menuMerged && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="w-full text-left px-3 py-2 rounded text-sm font-medium bg-amber-700 hover:bg-amber-600"
-                  onClick={() => void separateMergedTables()}
-                >
-                  {t('reservations.separateTables')}
-                </button>
-              )}
-            </div>
           </div>
-        </div>
-      )}
+          {menuError ? (
+            <div className="mb-3 text-sm text-danger">{menuError}</div>
+          ) : null}
+          <div className="flex flex-col gap-2">
+            {menuLive &&
+              menuShown &&
+              menuStatusesFor(menuShown).map((s) => {
+                const tooEarly = isReservationQuickStatusTooEarly(
+                  nowMs,
+                  menuLive.startsAt,
+                  s,
+                );
+                const label =
+                  s === 'SEATED'
+                    ? t('reservations.seatGuest')
+                    : s === 'COMPLETED'
+                      ? t('reservations.finishStay')
+                      : reservationStatusLabel(t, s);
+                return (
+                  <Button
+                    key={s}
+                    block
+                    variant={quickVariant(s)}
+                    disabled={Boolean(sheetBusyId) || tooEarly}
+                    title={
+                      tooEarly
+                        ? t('reservations.availableFrom', {
+                            time: reservationQuickStatusUnlockHint(
+                              menuLive.startsAt,
+                            ),
+                          })
+                        : undefined
+                    }
+                    onClick={() => void applyStatus(menuLive, s, true)}
+                  >
+                    {label}
+                  </Button>
+                );
+              })}
+            {!menuLive && !menuHasOpenTicket ? (
+              <Button
+                block
+                variant="danger"
+                onClick={() => {
+                  openWalkIn({ tableLabel: tableMenu.label });
+                  setTableMenu(null);
+                }}
+              >
+                {t('reservations.seatNow')}
+              </Button>
+            ) : null}
+            {!menuLive && menuHasOpenTicket ? (
+              <Button
+                block
+                onClick={() =>
+                  openTableSheet(tableMenu.label, tableMenu.members)
+                }
+              >
+                {t('reservations.openPosTicket')}
+              </Button>
+            ) : null}
+            {!menuLive && !menuHasOpenTicket ? (
+              <Button
+                block
+                variant="primary"
+                onClick={() => {
+                  openEditor({ tableLabel: tableMenu.label, area });
+                  setTableMenu(null);
+                }}
+              >
+                {t('reservations.newReservation')}
+              </Button>
+            ) : null}
+            {menuLive ? (
+              <Button
+                block
+                onClick={() => {
+                  openEditor(menuLive);
+                  setTableMenu(null);
+                }}
+              >
+                {t('reservations.edit')}
+              </Button>
+            ) : null}
+            {menuHasHistory ? (
+              <Button
+                block
+                onClick={() =>
+                  openTableSheet(tableMenu.label, tableMenu.members)
+                }
+              >
+                {t('reservations.viewBookings')}
+              </Button>
+            ) : null}
+            {menuMerged ? (
+              <Button block onClick={() => void separateMergedTables()}>
+                {t('reservations.separateTables')}
+              </Button>
+            ) : null}
+          </div>
+        </Sheet>
+      ) : null}
     </div>
   );
 }

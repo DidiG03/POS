@@ -6,6 +6,9 @@ import { reportAppError } from '../../utils/reportAppError';
 import { isClockCaptureEnabled } from '@shared/clockCapture';
 import { clockCaptureFromChange } from '@shared/settingsChange';
 import { useSessionStore } from '../../stores/session';
+import { confirm } from '../../components/ui/confirm';
+import { errorMessage } from '../../utils/errorMessage';
+import { formatDateTimeShort } from '@shared/dateText';
 
 export default function ClockPage() {
   // Asks for the cash counted when the venue wants a count.
@@ -45,7 +48,7 @@ export default function ClockPage() {
   if (!user) return null;
 
   const isOpen = Boolean(open);
-  const openedAt = isOpen ? new Date(open.openedAt).toLocaleString() : '—';
+  const openedAt = formatDateTimeShort(open?.openedAt) || '—';
 
   return (
     <div className="h-full min-h-0 flex items-center justify-center">
@@ -54,17 +57,13 @@ export default function ClockPage() {
         <div className="flex items-start justify-between gap-3 mb-4">
           <div>
             <div className="text-lg font-semibold tracking-tight">
-              Clock in / out
+              {t('clock.title')}
             </div>
             <div className="text-sm text-gray-400 mt-0.5">
-              Staff:{' '}
-              <span className="font-semibold text-gray-100">
-                {user.displayName}
-              </span>{' '}
-              • Role:{' '}
-              <span className="font-mono text-gray-300">
-                {String((user as any).role || '').toUpperCase()}
-              </span>
+              {t('clock.staffLine', {
+                name: user.displayName,
+                role: String((user as any).role || '').toUpperCase(),
+              })}
             </div>
           </div>
           <button
@@ -72,23 +71,25 @@ export default function ClockPage() {
             onClick={() => navigate('/')}
             type="button"
           >
-            Back to login
+            {t('clock.backToLogin')}
           </button>
         </div>
 
         <div className="pos-stat mb-4">
           <div className="flex items-center justify-between">
             <div>
-              <div className="text-xs opacity-70 mb-1">Shift status</div>
+              <div className="text-xs opacity-70 mb-1">
+                {t('clock.shiftStatus')}
+              </div>
               <div className="text-base font-semibold">
-                {isOpen ? 'OPEN' : 'CLOSED'}
+                {isOpen ? t('clock.open') : t('clock.closed')}
               </div>
               <div className="text-sm opacity-80 mt-1">
-                Opened at: {openedAt}
+                {t('clock.openedAt', { time: openedAt })}
               </div>
             </div>
             <button className="pos-btn text-sm" onClick={refresh} type="button">
-              Refresh
+              {t('clock.refresh')}
             </button>
           </div>
         </div>
@@ -105,7 +106,7 @@ export default function ClockPage() {
         ) : null}
 
         {err && (
-          <div className="mb-4 p-3 rounded bg-rose-900/30 border border-rose-700 text-rose-200 text-sm">
+          <div className="mb-4 p-3 rounded bg-danger-soft border border-danger-line text-danger text-sm">
             {err}
           </div>
         )}
@@ -121,21 +122,13 @@ export default function ClockPage() {
               try {
                 const r: any = await window.api.shifts.clockIn(user.id);
                 if (r?.ok === false && r?.code === 'SHIFT_REOPEN_BLOCKED') {
-                  const when = (() => {
-                    try {
-                      return new Date(
-                        String(r.reopenAt || ''),
-                      ).toLocaleString();
-                    } catch {
-                      return String(r.reopenAt || '');
-                    }
-                  })();
+                  const when = formatDateTimeShort(r.reopenAt);
                   setErr(t('layout.shiftReopenBlocked', { when }));
                   return;
                 }
                 await refresh();
               } catch (e: any) {
-                setErr(e?.message || 'Clock in failed');
+                setErr(errorMessage(e, t('layout.clockInFailed')));
                 reportAppError(e, {
                   fallback: t('layout.clockInFailed'),
                   key: `shifts.clockIn:${user.id}`,
@@ -146,14 +139,17 @@ export default function ClockPage() {
             }}
             type="button"
           >
-            {busy === 'in' ? 'Clocking in…' : 'Clock in'}
+            {busy === 'in' ? t('clock.clockingIn') : t('clock.clockIn')}
           </button>
           <button
-            className="flex-1 rounded-lg bg-rose-700 py-3 text-base font-semibold text-white transition-colors hover:bg-rose-600 disabled:opacity-60"
+            className="flex-1 rounded-lg bg-danger-strong py-3 text-base font-semibold text-white transition-colors hover:bg-danger-strong/85 disabled:opacity-60"
             disabled={busy != null || !isOpen || !captureClock}
             onClick={async () => {
               if (!user?.id) return;
-              const ok = window.confirm('Clock out now?');
+              const ok = await confirm({
+                title: t('clock.confirmOut'),
+                confirmLabel: t('clock.clockOut'),
+              });
               if (!ok) return;
               setErr(null);
               setBusy('out');
@@ -165,14 +161,14 @@ export default function ClockPage() {
                 // clear message and abort the logout so they don't
                 // walk away with their tables stranded.
                 if (r && typeof r === 'object' && r.ok === false) {
-                  setErr(String(r.error || 'You still have open tables.'));
+                  setErr(String(r.error || t('clock.openTables')));
                   return;
                 }
                 // After clock out, log them out so they can't access anything else.
                 setUser(null);
                 navigate('/');
               } catch (e: any) {
-                setErr(e?.message || 'Clock out failed');
+                setErr(errorMessage(e, t('layout.clockOutFailed')));
                 reportAppError(e, {
                   fallback: t('layout.clockOutFailed'),
                   key: `shifts.clockOut:${user.id}`,
@@ -183,14 +179,11 @@ export default function ClockPage() {
             }}
             type="button"
           >
-            {busy === 'out' ? 'Clocking out…' : 'Clock out'}
+            {busy === 'out' ? t('clock.clockingOut') : t('clock.clockOut')}
           </button>
         </div>
 
-        <div className="mt-4 text-xs opacity-70">
-          Note: kitchen staff accounts are clock-only and cannot access
-          Tables/Orders/Reports.
-        </div>
+        <div className="mt-4 text-xs opacity-70">{t('clock.kitchenOnly')}</div>
       </div>
     </div>
   );

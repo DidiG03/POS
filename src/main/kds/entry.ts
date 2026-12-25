@@ -248,7 +248,7 @@ function createWindow(): void {
       preload: PRELOAD_PATH,
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
       devTools: !isProdKds,
     },
   });

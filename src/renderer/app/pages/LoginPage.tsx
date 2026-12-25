@@ -14,10 +14,15 @@ import {
 import { isClockOnlyRole } from '@shared/utils/roles';
 import { isClockCaptureEnabled } from '@shared/clockCapture';
 import { clockCaptureFromChange } from '@shared/settingsChange';
-import { isCommonAdminPin, sanitizePinInput } from '@shared/staffPin';
+import {
+  isCommonAdminPin,
+  sanitizePinInput,
+  STAFF_PIN_MAX_LENGTH,
+} from '@shared/staffPin';
 import { isTillOnly } from '@shared/tillOnly';
 import { BrandMark } from '../../components/BrandMark';
 import { SpinnerGlyph } from '../../components/SpinnerGlyph';
+import { PinPad } from '../../components/ui/PinPad';
 import { resolveBackendHost } from '../../utils/backendHost';
 import { DocumentMeta } from '../../components/DocumentMeta';
 import { DevEditionSwitch } from '../components/DevEditionSwitch';
@@ -34,6 +39,7 @@ import {
   IconArrowLeft,
   IconChevronRight,
   IconUsers,
+  IconWifi,
 } from '../../components/icons';
 import { toast } from '../../stores/toasts';
 import {
@@ -49,16 +55,9 @@ import { loginDirectoryState } from '../../utils/loginDirectory';
 import { bootTrace } from '@shared/bootTrace';
 import { retryLazyImport } from '../../utils/lazyRetry';
 import { loadPosRealtimeSync } from '../../utils/loadPosRealtimeSync';
-
-function staffInitials(name: string): string {
-  const parts = String(name || '')
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
-  const first = parts[0]?.[0] || '';
-  const second = parts[1]?.[0] || '';
-  return (first + second).toUpperCase() || '?';
-}
+import { staffAvatarHue, staffInitials } from '../../utils/staffAvatar';
+import { errorMessage } from '../../utils/errorMessage';
+import { formatDateTimeShort } from '@shared/dateText';
 
 function StaffTile({
   name,
@@ -78,8 +77,15 @@ function StaffTile({
       onClick={onClick}
     >
       <span className="flex min-w-0 items-center gap-2.5">
-        <span className="pos-avatar">{staffInitials(name)}</span>
-        <span className="truncate text-[13px] font-medium text-gray-100">
+        <span
+          className="pos-avatar pos-avatar--staff"
+          style={
+            { '--avatar-hue': staffAvatarHue(name) } as React.CSSProperties
+          }
+        >
+          {staffInitials(name)}
+        </span>
+        <span className="truncate text-sm font-semibold text-[color:var(--pos-fg)]">
           {name}
         </span>
       </span>
@@ -93,9 +99,11 @@ function StaffTile({
 
 /** Holds the shape of an empty staff column without inventing copy for it —
  * the column heading above already says what belongs here. */
-function ColumnPlaceholder() {
+function ColumnPlaceholder({ label }: { label: string }) {
   return (
-    <div className="h-[52px] rounded-[0.7rem] border border-dashed border-[var(--pos-border)]" />
+    <div className="px-1 py-3 text-ui text-[color:var(--pos-fg-muted)]">
+      {label}
+    </div>
   );
 }
 
@@ -163,6 +171,12 @@ export default function LoginPage() {
     goStaffHome(s.user as any, false);
   }, [hasHydrated]);
 
+  const typePinDigit = (digit: string) => {
+    const next = sanitizePinInput(pin + digit).slice(0, STAFF_PIN_MAX_LENGTH);
+    setPin(next);
+    if (next.length >= STAFF_PIN_MAX_LENGTH) void onSubmit(next);
+  };
+
   const showLoginMessage = (message: string, title?: string) => {
     toast.error(message, { timeoutMs: 5_000, title });
   };
@@ -187,14 +201,15 @@ export default function LoginPage() {
     void window.api.auth.endSession?.().catch(() => undefined);
   };
 
-  const onSubmit = async () => {
+  const onSubmit = async (pinOverride?: string) => {
+    const typed = (pinOverride ?? pin).trim();
     if (!hasHydrated) {
       showLoginMessage(t('login.loginFailed'));
       return;
     }
     // Nothing typed: say so here. The button is disabled too; the Enter
     // key still lands here, and the server is not asked.
-    if (pin.trim().length < 1) {
+    if (typed.length < 1) {
       toast.info(t('login.pinTooShort'), { timeoutMs: 3_000 });
       return;
     }
@@ -221,7 +236,7 @@ export default function LoginPage() {
         : undefined;
       // Tablet always sends to host
       const user = await window.api.auth.loginWithPin(
-        pin,
+        typed,
         selectedId ?? undefined,
         effectivePairingCode,
       );
@@ -527,6 +542,32 @@ export default function LoginPage() {
   // under "Not clocked in" and then jumps to the right column.
   const rosterReady =
     !staffLoading && (captureClock !== true || openShiftKnown);
+  const pairThisDevice = async () => {
+    const code = devicePairingCode.trim();
+    setPairingDevice(true);
+    try {
+      const ok = await window.api.auth.pairDevice?.(code);
+      if (!ok) {
+        showLoginMessage(t('login.pairDeviceFailed'));
+        return;
+      }
+      try {
+        localStorage.setItem(PAIRING_STORAGE_KEY, code);
+      } catch {
+        // asked again next time
+      }
+      setPairingCode(code);
+      setNeedsDevicePairing(false);
+      setNotice(null);
+      setReloadNonce((n) => n + 1);
+    } finally {
+      setPairingDevice(false);
+    }
+  };
+  // An unpaired phone gets one focused "connect" step: no staff columns,
+  // no reservations, no yellow warning box on top of empty lists.
+  const pairingStep =
+    !showPin && !staffLoading && needsDevicePairing && !isAdminContext;
 
   return (
     <div
@@ -537,7 +578,9 @@ export default function LoginPage() {
       // on devices without a safe area.
       className={cn(
         'h-dvh flex flex-col items-center pos-app pos-app--auth px-3 sm:px-6',
-        showPin
+        // Top-aligned only while the letters keyboard can open; the digit
+        // pad opens no keyboard, so it centres like the staff list.
+        showPin && pinLetters
           ? 'pos-app--auth-pin'
           : 'justify-center overflow-y-auto pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pt-[max(1.5rem,env(safe-area-inset-top))] sm:pb-[max(1.5rem,env(safe-area-inset-bottom))]',
       )}
@@ -550,7 +593,7 @@ export default function LoginPage() {
       <div className={cn('shrink-0 space-y-3', showPin ? 'mb-4' : 'mb-6')}>
         <BrandMark size="lg" subtitle={t('brand.tagline')} />
         {adminHostLabel ? (
-          <div className="text-center text-[12px] text-gray-400">
+          <div className="text-center text-xs text-gray-400">
             {adminHostLabel}
           </div>
         ) : null}
@@ -584,7 +627,7 @@ export default function LoginPage() {
                 <IconArrowLeft />
               </button>
             )}
-            <h1 className="truncate text-[15px] font-semibold tracking-tight text-gray-50">
+            <h1 className="truncate text-md font-semibold tracking-tight text-gray-50">
               {showPin
                 ? selectedId
                   ? t('login.enterPinFor', {
@@ -595,10 +638,12 @@ export default function LoginPage() {
                   : t('login.enterPin')
                 : isAdminContext
                   ? t('login.adminLogin')
-                  : t('login.selectStaff')}
+                  : pairingStep
+                    ? t('login.pairHeader')
+                    : t('login.selectStaff')}
             </h1>
           </div>
-          {!showPin && !isAdminContext && (
+          {!showPin && !isAdminContext && !pairingStep && (
             <div className="flex shrink-0 items-center gap-2">
               {reservationsReady && hasReservations ? (
                 <Button
@@ -627,52 +672,59 @@ export default function LoginPage() {
         </div>
 
         <div className="flex min-h-0 flex-1 flex-col gap-4 p-4">
-          {notice && (
-            <div className="pos-alert shrink-0 !border-amber-500/30 !bg-amber-500/10 p-3 text-[13px] text-amber-200">
+          {notice && !pairingStep && (
+            <div className="pos-alert shrink-0 !border-warning-line !bg-warning-soft p-3 text-ui text-warning">
               {notice}
             </div>
           )}
-          {!showPin && !staffLoading && needsDevicePairing && (
-            <div className="flex shrink-0 flex-col gap-3">
-              <Input
-                inputMode="numeric"
-                placeholder={t('login.pairingPlaceholder')}
-                value={devicePairingCode}
-                maxLength={12}
-                onChange={(e) => setDevicePairingCode(e.target.value)}
-                autoComplete="off"
-              />
-              <Button
-                variant="primary"
-                block
-                loading={pairingDevice}
-                disabled={devicePairingCode.trim().length < 4}
-                onClick={async () => {
-                  const code = devicePairingCode.trim();
-                  setPairingDevice(true);
-                  try {
-                    const ok = await window.api.auth.pairDevice?.(code);
-                    if (!ok) {
-                      showLoginMessage(t('login.pairDeviceFailed'));
-                      return;
-                    }
-                    try {
-                      localStorage.setItem(PAIRING_STORAGE_KEY, code);
-                    } catch {
-                      // asked again next time
-                    }
-                    setPairingCode(code);
-                    setNeedsDevicePairing(false);
-                    setNotice(null);
-                    setReloadNonce((n) => n + 1);
-                  } finally {
-                    setPairingDevice(false);
-                  }
-                }}
-              >
-                {t('login.pairDevice')}
-              </Button>
-            </div>
+          {pairingStep && (
+            <form
+              className="mx-auto flex w-full max-w-sm shrink-0 flex-col items-center gap-5 py-4 text-center"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (pairingDevice || devicePairingCode.trim().length < 4)
+                  return;
+                void pairThisDevice();
+              }}
+            >
+              <div className="flex size-14 items-center justify-center rounded-2xl bg-accent-soft text-accent">
+                <IconWifi className="size-7" />
+              </div>
+              <div className="space-y-1.5">
+                <h2 className="text-lg font-semibold text-[color:var(--pos-fg)]">
+                  {t('login.pairTitle')}
+                </h2>
+                <p className="text-ui leading-relaxed text-[color:var(--pos-fg-muted)]">
+                  {t('login.pairBody')}
+                </p>
+              </div>
+              <label className="flex w-full flex-col gap-1.5 text-left">
+                <span className="pos-section-label">
+                  {t('login.pairingCodeLabel')}
+                </span>
+                <input
+                  className="pos-pair-code"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  placeholder="••••••"
+                  value={devicePairingCode}
+                  maxLength={12}
+                  onChange={(e) => setDevicePairingCode(e.target.value)}
+                  aria-label={t('login.pairingCodeLabel')}
+                />
+              </label>
+              <div className="w-full">
+                <Button
+                  variant="primary"
+                  block
+                  loading={pairingDevice}
+                  disabled={devicePairingCode.trim().length < 4}
+                  type="submit"
+                >
+                  {t('login.pairDevice')}
+                </Button>
+              </div>
+            </form>
           )}
           {!showPin && !staffLoading && needsFirstAdmin && (
             <div className="flex min-h-0 flex-1 flex-col gap-3">
@@ -696,9 +748,9 @@ export default function LoginPage() {
                 aria-invalid={isCommonAdminPin(firstAdminPin) || undefined}
               />
               <div
-                className={`text-[12px] ${
+                className={`text-xs ${
                   isCommonAdminPin(firstAdminPin)
-                    ? 'text-rose-300'
+                    ? 'text-danger'
                     : 'text-[color:var(--pos-fg-muted)]'
                 }`}
               >
@@ -732,7 +784,7 @@ export default function LoginPage() {
                     showLoginMessage(
                       isTillOnly(e)
                         ? t('login.firstAdminOnTill')
-                        : e?.message || t('login.firstAdminCreateFailed'),
+                        : errorMessage(e, t('login.firstAdminCreateFailed')),
                     );
                   } finally {
                     setCreatingFirstAdmin(false);
@@ -777,14 +829,19 @@ export default function LoginPage() {
                 )}
               </div>
             </div>
-          ) : !showPin && !isAdminContext && !rosterReady ? (
+          ) : pairingStep ? null : !showPin &&
+            !isAdminContext &&
+            !rosterReady ? (
             <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 py-16">
               <SpinnerGlyph className="size-6 text-[color:var(--pos-fg-muted)]" />
               <div className="text-sm text-[color:var(--pos-fg-muted)]">
                 {t('login.loadingStaff')}
               </div>
             </div>
-          ) : !showPin && !isAdminContext && captureClock !== true ? (
+          ) : !showPin &&
+            !isAdminContext &&
+            // No staff yet: one message, not two empty clock columns.
+            (captureClock !== true || staff.length === 0) ? (
             <div className="flex min-h-0 flex-1 flex-col">
               <div className="min-h-0 flex-1 space-y-1.5 overflow-auto">
                 {staff.map((s) => (
@@ -818,50 +875,58 @@ export default function LoginPage() {
               </div>
             </div>
           ) : !showPin && !isAdminContext ? (
-            <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 sm:grid-cols-2">
-              <div className="flex min-h-0 flex-col">
-                <SectionLabel className="mb-2 shrink-0">
-                  {t('login.notClockedIn')}
-                </SectionLabel>
-                <div className="min-h-0 flex-1 space-y-1.5 overflow-auto">
-                  {staff.length === 0 ? (
-                    <EmptyState
-                      compact
-                      icon={<IconUsers />}
-                      title={
-                        emptyDatabase
-                          ? t('login.waitingForAdminSetup')
-                          : t('login.noStaffSync')
-                      }
-                      description={
-                        emptyDatabase
-                          ? t('login.waitingForAdminSetupHelp')
-                          : t('login.useAdminApp')
-                      }
-                    />
-                  ) : offShift.length === 0 ? (
-                    <ColumnPlaceholder />
-                  ) : null}
-                  {offShift.map((s) => (
-                    <StaffTile
-                      key={s.id}
-                      name={s.displayName}
-                      selected={selectedId === s.id}
-                      onClick={() => {
-                        setSelectedId(s.id);
-                        setPin('');
-                        setShowPin(true);
-                      }}
-                    />
-                  ))}
+            <div
+              className={`grid min-h-0 flex-1 grid-cols-1 gap-4 ${
+                staff.length > 0 && offShift.length === 0
+                  ? ''
+                  : 'sm:grid-cols-2'
+              }`}
+            >
+              {staff.length > 0 && offShift.length === 0 ? null : (
+                <div className="flex min-h-0 flex-col">
+                  <SectionLabel className="mb-2 shrink-0">
+                    {t('login.notClockedIn')}
+                  </SectionLabel>
+                  <div className="min-h-0 flex-1 space-y-1.5 overflow-auto">
+                    {staff.length === 0 ? (
+                      <EmptyState
+                        compact
+                        icon={<IconUsers />}
+                        title={
+                          emptyDatabase
+                            ? t('login.waitingForAdminSetup')
+                            : t('login.noStaffSync')
+                        }
+                        description={
+                          emptyDatabase
+                            ? t('login.waitingForAdminSetupHelp')
+                            : t('login.useAdminApp')
+                        }
+                      />
+                    ) : null}
+                    {offShift.map((s) => (
+                      <StaffTile
+                        key={s.id}
+                        name={s.displayName}
+                        selected={selectedId === s.id}
+                        onClick={() => {
+                          setSelectedId(s.id);
+                          setPin('');
+                          setShowPin(true);
+                        }}
+                      />
+                    ))}
+                  </div>
                 </div>
-              </div>
+              )}
               <div className="flex min-h-0 flex-col">
                 <SectionLabel className="mb-2 shrink-0">
                   {t('login.clockedIn')}
                 </SectionLabel>
                 <div className="min-h-0 flex-1 space-y-1.5 overflow-auto">
-                  {onShift.length === 0 ? <ColumnPlaceholder /> : null}
+                  {onShift.length === 0 ? (
+                    <ColumnPlaceholder label={t('login.nobodyClockedIn')} />
+                  ) : null}
                   {onShift.map((s) => (
                     <StaffTile
                       key={s.id}
@@ -893,23 +958,32 @@ export default function LoginPage() {
                 <input
                   ref={pinRef}
                   type="password"
-                  inputMode={pinLetters ? 'text' : 'numeric'}
+                  inputMode={pinLetters ? 'text' : 'none'}
                   pattern={pinLetters ? undefined : '[0-9]*'}
                   autoCapitalize="none"
                   autoCorrect="off"
                   spellCheck={false}
                   placeholder={t('login.pinPlaceholder')}
-                  maxLength={6}
+                  maxLength={STAFF_PIN_MAX_LENGTH}
                   autoComplete="one-time-code"
                   value={pin}
-                  onChange={(e) => setPin(sanitizePinInput(e.target.value))}
-                  className="pos-input py-3 px-16 text-center tracking-[0.55em] tabular"
+                  onChange={(e) => {
+                    const next = sanitizePinInput(e.target.value).slice(
+                      0,
+                      STAFF_PIN_MAX_LENGTH,
+                    );
+                    setPin(next);
+                    if (!pinLetters && next.length >= STAFF_PIN_MAX_LENGTH) {
+                      void onSubmit(next);
+                    }
+                  }}
+                  className={`pos-input py-3 px-16 text-center tracking-[0.55em] placeholder:tracking-normal tabular ${pinLetters ? '' : 'caret-transparent'}`}
                   style={{ fontSize: '20px' }}
                   onKeyDown={(e) => e.key === 'Enter' && onSubmit()}
                 />
                 <button
                   type="button"
-                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md px-2.5 py-1.5 text-[12px] font-semibold text-gray-500 hover:bg-white/5"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md px-2.5 py-1.5 text-xs font-semibold text-gray-500 hover:bg-white/5"
                   aria-label={t(
                     pinLetters ? 'login.pinUseDigits' : 'login.pinUseLetters',
                   )}
@@ -922,7 +996,7 @@ export default function LoginPage() {
                   {pinLetters ? '123' : 'ABC'}
                 </button>
               </div>
-              {needsPairingCode ? (
+              {needsPairingCode && !pairingCode.trim() ? (
                 <input
                   ref={pairingCodeRef}
                   type="text"
@@ -934,16 +1008,29 @@ export default function LoginPage() {
                   onKeyDown={(e) => e.key === 'Enter' && onSubmit()}
                 />
               ) : null}
-              <Button
-                variant="primary"
-                size="lg"
-                block
-                loading={submitting}
-                disabled={!hasHydrated || pin.trim().length < 1}
-                onClick={onSubmit}
-              >
-                {t('login.loginSubmit')}
-              </Button>
+              {/* The pad has its own sign-in key; a second full-width one
+                  below it was a duplicate. Letters mode has no pad. */}
+              {!pinLetters ? (
+                <PinPad
+                  disabled={submitting}
+                  loading={submitting}
+                  submitDisabled={!hasHydrated || pin.trim().length < 1}
+                  onDigit={typePinDigit}
+                  onBackspace={() => setPin((current) => current.slice(0, -1))}
+                  onSubmit={() => void onSubmit()}
+                />
+              ) : (
+                <Button
+                  variant="primary"
+                  size="lg"
+                  block
+                  loading={submitting}
+                  disabled={!hasHydrated || pin.trim().length < 1}
+                  onClick={() => void onSubmit()}
+                >
+                  {t('login.loginSubmit')}
+                </Button>
+              )}
             </div>
           )}
         </div>
@@ -975,15 +1062,9 @@ export default function LoginPage() {
                 (r as { ok?: boolean; code?: string }).ok === false &&
                 (r as { code?: string }).code === 'SHIFT_REOPEN_BLOCKED'
               ) {
-                const when = (() => {
-                  try {
-                    return new Date(
-                      String((r as { reopenAt?: string }).reopenAt || ''),
-                    ).toLocaleString();
-                  } catch {
-                    return String((r as { reopenAt?: string }).reopenAt || '');
-                  }
-                })();
+                const when = formatDateTimeShort(
+                  (r as { reopenAt?: string }).reopenAt,
+                );
                 dropRefusedSession();
                 setShowShiftConfirm(false);
                 showLoginMessage(t('login.shiftReopenBlocked', { when }));
@@ -996,8 +1077,7 @@ export default function LoginPage() {
             } catch (e: any) {
               dropRefusedSession();
               setShowShiftConfirm(false);
-              const msg = String(e?.message || e || '').trim();
-              showLoginMessage(msg || t('login.loginFailed'));
+              showLoginMessage(errorMessage(e, t('login.loginFailed')));
             }
           }}
         />

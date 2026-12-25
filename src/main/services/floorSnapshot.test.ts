@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('@db/client', () => ({ prisma: {} }));
+const db = vi.hoisted(() => ({ order: { findMany: vi.fn() } }));
+vi.mock('@db/client', () => ({ prisma: db }));
 vi.mock('./tableOccupancy', () => ({
   listOccupiedTables: vi.fn(async () => []),
 }));
@@ -175,9 +176,35 @@ describe('pickLatestPerTable', () => {
   });
 });
 
+describe('recently paid tables', () => {
+  it('lists each table once, by its latest payment', async () => {
+    resetFloorSnapshotCacheForTests();
+    const paid = (tableLabel: string, iso: string) => ({
+      area: 'Salla',
+      tableLabel,
+      closedAt: new Date(iso),
+    });
+    db.order.findMany.mockResolvedValueOnce([
+      paid('T1', '2026-12-24T12:30:00.000Z'),
+      paid('T2', '2026-12-24T12:20:00.000Z'),
+      paid('T1', '2026-12-24T12:10:00.000Z'),
+    ]);
+
+    expect((await getFloorSnapshot()).recentlyPaid).toEqual([
+      { area: 'Salla', label: 'T1', paidAt: '2026-12-24T12:30:00.000Z' },
+      { area: 'Salla', label: 'T2', paidAt: '2026-12-24T12:20:00.000Z' },
+    ]);
+    // By id, every floor refresh read back through a year of sales.
+    expect(db.order.findMany.mock.calls[0][0].orderBy).toEqual({
+      closedAt: 'desc',
+    });
+  });
+});
+
 describe('getFloorSnapshot cache', () => {
   beforeEach(() => {
     resetFloorSnapshotCacheForTests();
+    db.order.findMany.mockResolvedValue([]);
     vi.mocked(listOccupiedTables).mockReset();
     vi.mocked(listOccupiedTables).mockResolvedValue([]);
   });

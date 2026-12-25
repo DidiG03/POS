@@ -17,10 +17,11 @@ import {
 } from '../../components/ui';
 import {
   defaultDeviceName,
-  formatShortDateTime,
   pairingForVenue,
   savePairing,
 } from '../../utils/remoteViewClient';
+import { errorMessage } from '../../utils/errorMessage';
+import { formatDateTimeShort } from '@shared/dateText';
 
 type RemoteApi = {
   getRemoteView?: () => Promise<RemoteViewStatusDTO>;
@@ -52,7 +53,7 @@ export default function RemoteViewSetupPage() {
     try {
       setStatus(await api.getRemoteView());
     } catch (e: any) {
-      setError(String(e?.message || e));
+      setError(errorMessage(e, t('common.actionFailed')));
     }
   }, [api]);
 
@@ -78,7 +79,7 @@ export default function RemoteViewSetupPage() {
       savePairing(r.pairing);
       await load();
     } catch (e: any) {
-      setError(String(e?.message || e));
+      setError(errorMessage(e, t('common.actionFailed')));
     } finally {
       setBusy(false);
     }
@@ -90,7 +91,7 @@ export default function RemoteViewSetupPage() {
     try {
       setStatus(await api.revokeRemoteView(id));
     } catch (e: any) {
-      setError(String(e?.message || e));
+      setError(errorMessage(e, t('common.actionFailed')));
     } finally {
       setBusy(false);
     }
@@ -102,7 +103,7 @@ export default function RemoteViewSetupPage() {
     try {
       setStatus(await api.setRemoteViewEnabled(next));
     } catch (e: any) {
-      setError(String(e?.message || e));
+      setError(errorMessage(e, t('common.actionFailed')));
     } finally {
       setBusy(false);
     }
@@ -199,7 +200,7 @@ export default function RemoteViewSetupPage() {
               description={
                 status.lastPushAt
                   ? t('remoteView.lastSent', {
-                      time: formatShortDateTime(new Date(status.lastPushAt)),
+                      time: formatDateTimeShort(status.lastPushAt),
                     })
                   : t('remoteView.notSentYet')
               }
@@ -238,7 +239,7 @@ export default function RemoteViewSetupPage() {
                         ) : null}
                       </div>
                       <div className="text-xs text-gray-500">
-                        {[formatShortDateTime(new Date(d.pairedAt)), d.pairedBy]
+                        {[formatDateTimeShort(d.pairedAt), d.pairedBy]
                           .filter(Boolean)
                           .join(' · ')}
                       </div>

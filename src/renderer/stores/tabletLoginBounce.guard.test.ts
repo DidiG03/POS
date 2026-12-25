@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import fs from 'node:fs';
 import path from 'node:path';
 import { CAPACITOR_WEBVIEW_ORIGINS } from '@shared/capacitorWebviewOrigins';
+import { readSplitSource } from '../testing/readSplitSource';
 
 const root = path.resolve(__dirname, '../../..');
 
 function read(rel: string): string {
-  return fs.readFileSync(path.join(root, rel), 'utf8');
+  return readSplitSource(path.join(root, rel));
 }
 
 function rendererLan(): string {
@@ -112,9 +112,11 @@ describe('tablet login bounce guards', () => {
 
   it('Order ticket defers course-board dnd and USB barcode until needed', () => {
     const src = read('src/renderer/app/pages/OrderPage.tsx');
-    expect(src).not.toMatch(/from ['"]\.\.\/components\/TicketCourseBoard['"]/);
+    expect(src).not.toMatch(
+      /from ['"](?:\.\.\/)+components\/TicketCourseBoard['"]/,
+    );
     expect(src).not.toMatch(/from ['"]@shared\/barcodeScan['"]/);
-    expect(src).toContain("import('../components/TicketCourseBoard')");
+    expect(src).toMatch(/import\('(?:\.\.\/)+components\/TicketCourseBoard'\)/);
     expect(src).toContain("import('@shared/barcodeScan')");
     expect(src).toContain('PaymentCheckout');
     expect(read('src/renderer/app/components/PaymentCheckout.tsx')).toContain(

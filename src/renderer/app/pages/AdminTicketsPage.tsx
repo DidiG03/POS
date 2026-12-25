@@ -3,6 +3,9 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAdminSessionStore } from '../../stores/adminSession';
 import { reportAppError } from '../../utils/reportAppError';
+import { errorMessage } from '../../utils/errorMessage';
+import { LoadFailed } from '../../components/LoadFailed';
+import { PageSpinner } from '../../components/PageSpinner';
 import {
   EmptyState,
   SearchInput,
@@ -55,6 +58,8 @@ export default function AdminTicketsPage() {
   const [params] = useSearchParams();
   const me = useAdminSessionStore((s) => s.user);
   const [rows, setRows] = useState<Row[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [q, setQ] = useState('');
   const [tracing, setTracing] = useState(
     Boolean(params.get('table') || params.get('sale')),
@@ -84,12 +89,16 @@ export default function AdminTicketsPage() {
             }))
           : [],
       );
+      setLoadError(null);
     } catch (e) {
+      setLoadError(errorMessage(e, t('common.actionFailed')));
       reportAppError(e, {
         fallback: t('common.actionFailed'),
         key: 'adminTickets.load',
       });
       setRows([]);
+    } finally {
+      setLoaded(true);
     }
   }
 
@@ -200,13 +209,13 @@ export default function AdminTicketsPage() {
   return (
     <div className="admin-page">
       {tracing ? (
-        <div className="mb-3 text-[13px] text-gray-400">
+        <div className="mb-3 text-ui text-gray-400">
           {t('inbox.tracingTicket', {
             table: params.get('table') || params.get('sale') || '',
           })}
         </div>
       ) : traceMiss ? (
-        <div className="mb-3 rounded-lg border border-white/8 bg-white/3 px-3 py-2 text-[13px] text-gray-400">
+        <div className="mb-3 rounded-lg border border-white/8 bg-white/3 px-3 py-2 text-ui text-gray-400">
           <div className="font-medium text-gray-200">
             {t('inbox.traceMissTitle')}
           </div>
@@ -217,25 +226,27 @@ export default function AdminTicketsPage() {
       <SearchInput
         value={q}
         onValueChange={setQ}
-        placeholder="Search staff"
+        placeholder={t('inbox.searchStaff')}
         className="w-full sm:w-64"
       />
 
       <section>
         <h2 className="admin-kicker mb-3">
-          {hasTables ? 'Tickets by staff' : 'Sales by staff'}
+          {hasTables ? t('inbox.ticketsByStaff') : t('inbox.salesByStaff')}
           <span className="ml-2 font-normal normal-case tracking-normal text-gray-500">
-            · Today
+            · {t('inbox.today')}
           </span>
         </h2>
-        {filtered.length === 0 ? (
+        {loadError ? (
+          <LoadFailed message={loadError} onRetry={() => void load()} />
+        ) : !loaded ? (
+          <PageSpinner variant="quiet" message={t('common.loading')} />
+        ) : filtered.length === 0 ? (
           <EmptyState
             icon={<IconTicket />}
-            title="No staff"
+            title={t('inbox.noStaff')}
             description={
-              q.trim()
-                ? 'No staff match that search.'
-                : 'No waiters configured yet.'
+              q.trim() ? t('inbox.noStaffMatch') : t('inbox.noWaiters')
             }
           />
         ) : (
@@ -243,13 +254,19 @@ export default function AdminTicketsPage() {
             <Table>
               <thead>
                 <tr>
-                  <Th>Staff</Th>
-                  <Th numeric>{hasTables ? 'Tickets' : 'Sales'}</Th>
-                  <Th numeric>Paid</Th>
-                  <Th numeric>Active</Th>
-                  <Th numeric>Voided</Th>
-                  {hasTables ? <Th numeric>Transferred</Th> : null}
-                  <Th numeric>Total</Th>
+                  <Th>{t('userTickets.staff')}</Th>
+                  <Th numeric>
+                    {hasTables
+                      ? t('userTickets.tickets')
+                      : t('userTickets.sales')}
+                  </Th>
+                  <Th numeric>{t('userTickets.status.PAID')}</Th>
+                  <Th numeric>{t('userTickets.status.ACTIVE')}</Th>
+                  <Th numeric>{t('userTickets.status.VOIDED')}</Th>
+                  {hasTables ? (
+                    <Th numeric>{t('userTickets.status.TRANSFERRED')}</Th>
+                  ) : null}
+                  <Th numeric>{t('userTickets.total')}</Th>
                   <Th className="w-10" />
                 </tr>
               </thead>
@@ -271,14 +288,14 @@ export default function AdminTicketsPage() {
                     <Td numeric className="tabular">
                       {r.tickets}
                     </Td>
-                    <Td numeric className="tabular text-emerald-400">
+                    <Td numeric className="tabular text-success">
                       {r.paid > 0 ? (
                         r.paid
                       ) : (
                         <span className="text-gray-500">—</span>
                       )}
                     </Td>
-                    <Td numeric className="tabular text-amber-400">
+                    <Td numeric className="tabular text-warning">
                       {r.activeTickets > 0 ? (
                         r.activeTickets
                       ) : (
@@ -287,7 +304,7 @@ export default function AdminTicketsPage() {
                     </Td>
                     <Td numeric className="tabular">
                       {r.voids > 0 ? (
-                        <span className="text-rose-300">{r.voids}</span>
+                        <span className="text-danger">{r.voids}</span>
                       ) : (
                         <span className="text-gray-500">—</span>
                       )}
@@ -311,7 +328,9 @@ export default function AdminTicketsPage() {
                     <Td className="text-right">
                       <button
                         type="button"
-                        aria-label={`Open ${r.name}`}
+                        aria-label={t('userTickets.openStaff', {
+                          name: r.name,
+                        })}
                         className="pos-icon-btn size-7"
                         style={{ minHeight: 0 }}
                         onClick={(e) => {

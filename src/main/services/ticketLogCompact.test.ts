@@ -217,4 +217,33 @@ describe('backfillAndCompactTicketLogs', () => {
       compacted: 1,
     });
   });
+
+  it('reads no tickets when every row already has a key', async () => {
+    const findMany = vi.fn(async () => [
+      { id: 1, sessionKey: 'A\u00001\u00002026-01-01T10:00:00.000Z' },
+    ]);
+    const client = {
+      ticketLog: {
+        findMany,
+        updateMany: vi.fn(),
+        deleteMany: vi.fn(),
+        groupBy: async () => [],
+      },
+    };
+
+    await expect(backfillAndCompactTicketLogs(client)).resolves.toEqual({
+      keyed: 0,
+      compacted: 0,
+    });
+    // Only what the `sessionKey` index holds: anything more reads a year of
+    // tickets on every boot.
+    expect(findMany.mock.calls).toEqual([
+      [
+        expect.objectContaining({
+          select: { id: true, sessionKey: true },
+          orderBy: { sessionKey: 'asc' },
+        }),
+      ],
+    ]);
+  });
 });

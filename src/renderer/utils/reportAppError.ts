@@ -1,8 +1,10 @@
 import i18n from '../i18n/config';
 import { toast } from '../stores/toasts';
+import { isTransientNetworkError } from './networkError';
 import { captureRendererException } from './sentryBrowser';
 
 const DEDUPE_MS = 8_000;
+const KDS_TIMEOUT_MS = 12_000;
 const recent = new Map<string, number>();
 
 const IGNORE = [
@@ -15,39 +17,6 @@ const IGNORE = [
   /moz-extension:\/\//i,
   /safari-extension:\/\//i,
 ];
-
-/**
- * Transport failures against the till. Deliberately NOT in {@link IGNORE}:
- * when a waiter taps Send and the LAN is down they must see it, so an explicit
- * `reportAppError` still toasts. But an *unhandled* rejection is by definition
- * nobody's foreground action — a poll, an SWR background refresh, a prefetch —
- * and on restaurant Wi-Fi those fail constantly. Toasting them buried the Pay
- * button under five red cards while the offline banner was already saying the
- * same thing. Sentry's `ignoreErrors` drops these for the same reason.
- */
-const TRANSIENT_NETWORK = [
-  /\bFailed to fetch\b/i,
-  /\bNetworkError\b/i,
-  /\bNetwork request failed\b/i,
-  /\bLoad failed\b/i,
-  // The KDS / Admin desktop apps reach the till through the main process
-  // (`companionLanProxy.ts`), which reports these (Sentry JAVASCRIPT-T).
-  /^till_unreachable$/i,
-  /^till_timeout$/i,
-];
-
-export function isTransientNetworkError(error: unknown): boolean {
-  const anyE = error as { message?: unknown; name?: unknown } | null;
-  const parts = [
-    typeof error === 'string' ? error : '',
-    String(anyE?.name || ''),
-    String(anyE?.message || ''),
-  ];
-  return parts.some(
-    (text) =>
-      Boolean(text.trim()) && TRANSIENT_NETWORK.some((re) => re.test(text)),
-  );
-}
 
 function errorText(error: unknown): string {
   if (error == null) return '';
@@ -87,6 +56,14 @@ export function isExpectedRefusal(error: unknown): boolean {
   return status === 403 || status === 404 || status === 409;
 }
 
+function isKitchenScreen(): boolean {
+  if (typeof window === 'undefined') return false;
+  return (
+    Boolean((window as any).__KDS_APP__) ||
+    String(window.location?.hash || '').startsWith('#/kds')
+  );
+}
+
 function prune(now: number) {
   if (recent.size < 40) return;
   for (const [key, at] of recent) {
@@ -106,6 +83,8 @@ export function reportAppError(
     title?: string;
     key?: string;
     extra?: Record<string, unknown>;
+    /** Hide the toast by itself, e.g. for a poll that retries anyway. */
+    timeoutMs?: number;
   },
 ): boolean {
   if (shouldIgnoreAppError(error)) return false;
@@ -116,7 +95,12 @@ export function reportAppError(
   if (prev && now - prev < DEDUPE_MS) return false;
   recent.set(key, now);
   prune(now);
-  toast.fromError(error, fallback, { title: opts?.title });
+  toast.fromError(error, fallback, {
+    title: opts?.title,
+    // A kitchen screen often has only a bump bar: nobody can close a toast.
+    timeoutMs:
+      opts?.timeoutMs ?? (isKitchenScreen() ? KDS_TIMEOUT_MS : undefined),
+  });
   // Staff see the toast; a till out of reach is the network, not a bug.
   if (isExpectedRefusal(error) || isTransientNetworkError(error)) return true;
   captureRendererException(error, {
@@ -130,6 +114,17 @@ export function resetReportAppErrorStateForTests() {
   recent.clear();
 }
 
+/**
+ * Toast what nobody caught, except a till that is out of reach.
+ *
+ * When a waiter taps Send and the LAN is down they must see it, so an
+ * explicit `reportAppError` still toasts. But an *unhandled* rejection is by
+ * definition nobody's foreground action (a poll, an SWR background refresh,
+ * a prefetch), and on restaurant Wi-Fi those fail constantly. Toasting them
+ * buried the Pay button under five red cards while the offline banner was
+ * already saying the same thing. Sentry's `ignoreErrors` drops these for the
+ * same reason.
+ */
 export function installUnhandledErrorToasts(): () => void {
   const w = window as Window & { __posUnhandledErrorToasts?: boolean };
   if (w.__posUnhandledErrorToasts) return () => undefined;
