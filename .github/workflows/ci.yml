@@ -48,6 +48,11 @@ jobs:
       
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      # Electron downloads itself when something first loads it. Several test
+      # files did that at the same moment, unpacked over each other and failed.
+      - name: Download Electron
+        run: pnpm exec install-electron
       
       - name: Generate Prisma Client
         run: pnpm db:generate

@@ -43,5 +43,7 @@ now stop that.
 | Release Android   | `ANDROID_KEYSTORE_BASE64`                                                | base64 of the upload keystore file                                                                         |
 |                   | `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` | Store password, key alias, key password                                                                    |
 
-The iOS workflow checks its three secrets in its first steps and names any
-that are missing.
+The iOS workflow checks its three secrets first. With none of them set, a
+`v<version>` tag skips the TestFlight upload with a warning, so the iPhone
+Admin app is not updated by that release. An `ios-admin-v<version>` tag, a
+manual run or a half-filled set of secrets fails and names what is missing.

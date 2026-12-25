@@ -13,6 +13,9 @@ name: Release iOS Admin (TestFlight)
 #   ASC_KEY_ID      the key's ID, e.g. 2X9R4HXF34
 #   ASC_ISSUER_ID   the Issuer ID shown above the keys list
 #   ASC_KEY_P8      full contents of the downloaded AuthKey_<ID>.p8 file
+# With none of them set, a `v*` tag skips the upload and says so: the rest of
+# the release does not depend on it. An `ios-admin-v*` tag or a manual run
+# asks for this app, so it still fails.
 #
 # Build number: derived from the version (0.2.80 -> 2080) so it always grows
 # with releases and never needs bumping in the Xcode project. A manual run can
@@ -37,21 +40,17 @@ permissions:
   contents: read
 
 jobs:
-  testflight:
-    name: Build and upload to TestFlight
-    runs-on: macos-latest
-    timeout-minutes: 60
+  # First, in seconds: this used to fail at "Write App Store Connect key"
+  # after Xcode and the web build (QA v0.2.104, #5). The three secrets
+  # are documented at the top of this file and in docs/RELEASING.md.
+  keys:
+    name: Check App Store Connect secrets
+    runs-on: ubuntu-latest
+    outputs:
+      ready: ${{ steps.check.outputs.ready }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Check release version (tag = package.json = app projects)
-        run: node scripts/checkReleaseVersion.mjs
-
-      # First, in seconds: this used to fail at "Write App Store Connect key"
-      # after Xcode and the web build (QA v0.2.104, #5). The three secrets
-      # are documented at the top of this file and in docs/RELEASING.md.
       - name: Check App Store Connect secrets
+        id: check
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
@@ -62,6 +61,11 @@ jobs:
           for name in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8; do
             [[ -n "${!name:-}" ]] || missing+=("$name")
           done
+          if (( ${#missing[@]} == 3 )) && [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "::warning title=iPhone Admin app not released::Nothing was uploaded to TestFlight: the repository secrets ${missing[*]} are not set. See docs/RELEASING.md."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if (( ${#missing[@]} )); then
             echo "::error::TestFlight upload needs repository secrets ${missing[*]} (Settings → Secrets and variables → Actions). ASC_KEY_ID and ASC_ISSUER_ID come from App Store Connect → Users and Access → Integrations → App Store Connect API; ASC_KEY_P8 is the whole AuthKey_<ID>.p8 file. See docs/RELEASING.md."
             exit 1
@@ -70,6 +74,20 @@ jobs:
             echo "::error::ASC_KEY_P8 is set but is not a .p8 key: paste the whole AuthKey_<ID>.p8 file, including the BEGIN/END PRIVATE KEY lines."
             exit 1
           fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+  testflight:
+    name: Build and upload to TestFlight
+    needs: keys
+    if: needs.keys.outputs.ready == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check release version (tag = package.json = app projects)
+        run: node scripts/checkReleaseVersion.mjs
 
       - name: Use the latest stable Xcode
         uses: maxim-lobanov/setup-xcode@v1
